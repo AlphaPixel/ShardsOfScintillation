@@ -1,0 +1,21 @@
+{
+  "name": "shards-of-scintillation",
+  "version": "0.1.0",
+  "dependencies": [
+    "glm",
+    { "name": "imgui", "features": ["sdl3-binding", "vulkan-binding"] },
+    { "name": "glslang", "host": true, "features": ["tools"] },
+    { "name": "sdl3", "features": ["vulkan"] },
+    "stb",
+    "vk-bootstrap",
+    "vulkan-headers",
+    "vulkan-loader",
+    "vulkan-memory-allocator"
+  ],
+  "features": {
+    "validation": {
+      "description": "Khronos validation layer, for --validate",
+      "dependencies": ["vulkan-validationlayers"]
+    }
+  }
+}

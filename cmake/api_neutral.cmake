@@ -1,0 +1,8 @@
+file(GLOB files ${SRC}/*.h ${SRC}/*.cpp)
+list(FILTER files EXCLUDE REGEX "/gpu_[a-z0-9]+\\.cpp$")
+foreach(f ${files})
+    file(STRINGS ${f} bad REGEX "(vk[A-Z]|Vk[A-Z]|VK_|vulkan/|VkBootstrap)")
+    if(bad)
+        message(FATAL_ERROR "${f} uses Vulkan directly: ${bad}")
+    endif()
+endforeach()
