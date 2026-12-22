@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(ShardsOfScintillation LANGUAGES CXX)
+project(ShardsOfScintillation LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -64,3 +64,9 @@ enable_testing()
 add_test(NAME selftest COMMAND shards --selftest)
 # Vulkan names must stay inside the backend.
 add_test(NAME api_neutral COMMAND ${CMAKE_COMMAND} -DSRC=${CMAKE_SOURCE_DIR}/src -P ${CMAKE_SOURCE_DIR}/cmake/api_neutral.cmake)
+
+# PC preview of the 680x0 version. Also bakes its tables, and fails if the integer maths strays from exact.
+add_executable(amiga_forest amiga/pc.cpp amiga/forest.c src/output.cpp)
+target_include_directories(amiga_forest PRIVATE ${Stb_INCLUDE_DIR})
+target_link_libraries(amiga_forest PRIVATE glm::glm WebP::webp WebP::libwebpmux)
+add_test(NAME amiga_forest COMMAND amiga_forest ${CMAKE_BINARY_DIR})
