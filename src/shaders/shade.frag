@@ -12,16 +12,16 @@ void main() {
     Hit h = first_hit(id, d);
     vec3 s = vec3(0);
     int n = max(int(F.eye.w), 1), got = 0;
-    for (int k = 0; k < n; k++) {
-        // spread the rays over the pixel (R2 sequence); a single ray goes through the centre
-        vec2 j = n == 1 ? vec2(0) : fract(vec2(.7549, .5698) * float(k + 1)) - .5;
-        vec3 e = pixel_ray(gl_FragCoord.xy + j);
+    for (int k = 0; k <= n; k++) {
+        if (k == n && got > 0) break; // the extra round is a centre ray, if every other one missed
+        // spread the rays over the pixel; a single ray goes through the centre
+        vec3 e = k == n ? d : pixel_ray(gl_FragCoord.xy + ray_offset(k, n));
         Hit g = first_hit(id, e);
         // this ray slipped past the outline or onto another part: outlines are the antialiasing setting's job
-        if (g.id != h.id || g.part != h.part || g.t <= 0.) continue;
-        s += min(traced(g, e), vec3(1.5));
+        if (k < n && (g.id != h.id || g.part != h.part || g.t <= 0.)) continue;
+        s += min(traced(g, F.eye.xyz, e, F.q2.y), vec3(1.5));
         got++;
     }
-    s = got > 0 ? s / float(got) : traced(h, d);
-    o = finish(h, d, s, vec3(1, .1, .1));
+    s /= float(got);
+    o = shaded(h, d, s, vec3(1, .1, .1));
 }

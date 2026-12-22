@@ -8,5 +8,5 @@ void main() { // box filter, clamping first so bright highlights keep smooth edg
     ivec2 b = ivec2(gl_FragCoord.xy) * n;
     vec3 c = vec3(0);
     for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) c += clamp(texelFetch(img, b + ivec2(x, y), 0).rgb, 0., 1.);
-    o = vec4(pow(c / float(n * n), vec3(1. / 2.2)), 1);
+    o = vec4(display(c / float(n * n)), 1);
 }

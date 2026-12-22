@@ -6,17 +6,55 @@
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build",
       "toolchainFile": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake",
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo" }
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo"
+      }
     },
     {
       "name": "validation",
       "inherits": "default",
-      "cacheVariables": { "VCPKG_MANIFEST_FEATURES": "validation" }
+      "cacheVariables": {
+        "VCPKG_MANIFEST_FEATURES": "validation"
+      }
+    },
+    {
+      "name": "cpu",
+      "inherits": "default",
+      "binaryDir": "${sourceDir}/build-cpu",
+      "cacheVariables": {
+        "SHARDS_GPU": "none",
+        "VCPKG_MANIFEST_NO_DEFAULT_FEATURES": "ON"
+      }
     }
   ],
   "buildPresets": [
-    { "name": "default", "configurePreset": "default" },
-    { "name": "validation", "configurePreset": "validation" }
+    {
+      "name": "default",
+      "configurePreset": "default"
+    },
+    {
+      "name": "validation",
+      "configurePreset": "validation"
+    },
+    {
+      "name": "cpu",
+      "configurePreset": "cpu"
+    }
   ],
-  "testPresets": [ { "name": "default", "configurePreset": "default", "output": { "outputOnFailure": true } } ]
+  "testPresets": [
+    {
+      "name": "default",
+      "configurePreset": "default",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "cpu",
+      "configurePreset": "cpu",
+      "output": {
+        "outputOnFailure": true
+      }
+    }
+  ]
 }

@@ -3,19 +3,55 @@
   "version": "0.1.0",
   "dependencies": [
     "glm",
-    { "name": "imgui", "features": ["sdl3-binding", "vulkan-binding"] },
-    { "name": "glslang", "host": true, "features": ["tools"] },
-    { "name": "sdl3", "features": ["vulkan"] },
-    "stb",
-    "vk-bootstrap",
-    "vulkan-headers",
-    "vulkan-loader",
-    "vulkan-memory-allocator"
+    {
+      "name": "libwebp",
+      "default-features": false,
+      "features": [
+        "libwebpmux",
+        "nearlossless",
+        "simd"
+      ]
+    },
+    "stb"
   ],
   "features": {
+    "vulkan": {
+      "description": "Window and Vulkan renderer",
+      "dependencies": [
+        {
+          "name": "glslang",
+          "host": true,
+          "features": [
+            "tools"
+          ]
+        },
+        {
+          "name": "imgui",
+          "features": [
+            "sdl3-binding",
+            "vulkan-binding"
+          ]
+        },
+        {
+          "name": "sdl3",
+          "features": [
+            "vulkan"
+          ]
+        },
+        "vk-bootstrap",
+        "vulkan-headers",
+        "vulkan-loader",
+        "vulkan-memory-allocator"
+      ]
+    },
     "validation": {
       "description": "Khronos validation layer, for --validate",
-      "dependencies": ["vulkan-validationlayers"]
+      "dependencies": [
+        "vulkan-validationlayers"
+      ]
     }
-  }
+  },
+  "default-features": [
+    "vulkan"
+  ]
 }

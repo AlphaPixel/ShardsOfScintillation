@@ -34,8 +34,7 @@ void main() {
         s += v * w; sum += w; same++;
         lo = min(lo, v); hi = max(hi, v);
     }
-    vec3 e = (hi - lo) / (hi + lo + .1);
-    bool differ = max(e.x, max(e.y, e.z)) > (1. - sharp) * .6;
+    bool differ = differs(lo, hi);
     if (own ? sharp > 0. && differ : same == 0 || (sharp > 0. && (same < 4 || differ))) discard;
-    o = finish(first_hit(id, d), d, own ? mine : s / sum, vec3(.1, .3, 1));
+    o = shaded(first_hit(id, d), d, own ? mine : s / sum, vec3(.1, .3, 1));
 }
