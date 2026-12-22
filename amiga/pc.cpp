@@ -44,7 +44,7 @@ static void bake() {
         if (!ok) continue;
         px[i] = x; pz[i] = z; pr[i] = r; ph[i] = h; pl[i] = rnd(.35f, .7f);
         float k = r / (h - pl[i]), n = std::sqrt(1 + k * k);
-        T.tree[i] = {s16(x * FM), s16(z * FM), s16(h * FM), s16(pl[i] * FM), s16(k * F1), s16(F1 / n), s16(k * F1 / n), s16(r * FM), s16(.16f * r * FM), s16(T_TREE + i % 2)};
+        T.tree[i] = {s16(x * FM), s16(z * FM), s16(r * FM) * ONE, s16(h * FM), s16(pl[i] * FM), s16(k * F1), s16(k * F1 / n), s16(F1 / n), s16(.16f * r * FM), s16(r * FM), s16(T_TREE + i % 2)};
         i++;
     }
     const float turn = 6.2831853f;
@@ -55,7 +55,7 @@ static void bake() {
     for (int i = 0; i <= 64; i++) T.bulge[i] = u8(std::lround(127 * std::sqrt(1 - i * i / 4096.f)));
     for (int i = 0; i < SKY_STEPS; i++) { float m = (i + .5f) / 64; T.sky[i] = u8(std::min(15.f, 16 * std::pow(m / std::sqrt(1 + m * m), .55f))); }
     for (int z = 0; z < 64; z++)
-        for (int x = 0; x < 64; x++) T.sector[z * 64 + x] = u8(int((std::atan2(z - 31.5f, x - 31.5f) / turn + 1) * float(SECTORS)) % SECTORS);
+        for (int x = 0; x < 64; x++) T.sector[z * 64 + x] = s16(2 * (NEAR + 1) * (int((std::atan2(z - 31.5f, x - 31.5f) / turn + 1) * float(SECTORS)) % SECTORS));
     int longest = 0; double total = 0;
     for (int i = 0; i < TREES; i++)
         for (int s = 0; s < SECTORS; s++) {
@@ -71,7 +71,7 @@ static void bake() {
             longest = std::max(longest, int(found.size()));
             int n = std::min(int(found.size()), int(NEAR));
             total += n;
-            for (int k = 0; k <= NEAR; k++) T.near_[i][s][k] = s8(k < n ? found[k].second : -1);
+            for (int k = 0; k <= NEAR; k++) T.near_[i][s][k] = s16(k < n ? found[k].second * int(sizeof(Tree)) : -1);
         }
     std::printf("candidates per direction: %.1f on average, longest list %d (keeps %d); tables %zu bytes\n", total / double(TREES * SECTORS), longest, NEAR, sizeof T);
     for (int z = 0; z < 256; z++)
@@ -154,6 +154,9 @@ static Image frame(float turn, int w, int h, int zoom, int coarse) {
     return im;
 }
 
+static_assert(offsetof(Tables, sector) == 480 && offsetof(Tables, rsq) == 8672 && offsetof(Tables, rec) == 13280 && offsetof(Tables, sky) == 18402 &&
+              offsetof(Tables, bulge) == 18658, "forest.s holds these offsets");
+
 int main(int argc, char** argv) { // forest OUTDIR
     if (argc != 2) { std::puts("forest OUTPUT-FOLDER"); return 2; }
     std::string out = std::string(argv[1]) + "/";
@@ -173,7 +176,8 @@ int main(int argc, char** argv) { // forest OUTDIR
     // s16 fields swapped, bytes as they are; then 8 views for the 68k
     std::vector<uint8_t> raw(reinterpret_cast<uint8_t*>(&T), reinterpret_cast<uint8_t*>(&T + 1));
     auto swap = [&](size_t from, size_t to) { for (size_t i = from; i < to; i += 2) std::swap(raw[i], raw[i + 1]); };
-    swap(0, offsetof(Tables, near_));
+    swap(0, offsetof(Tables, sky)); swap(offsetof(Tables, near_), offsetof(Tables, floor));
+    for (int i = 0; i < TREES; i++) { uint8_t* r = &raw[i * sizeof(Tree) + offsetof(Tree, r14)]; std::swap(r[0], r[2]); std::swap(r[1], r[3]); }
     for (int i = 0; i < 8; i++) { View v = view(i / 8.f + .06f); size_t at = raw.size(); raw.resize(at + sizeof v); std::memcpy(&raw[at], &v, sizeof v); swap(at, raw.size()); }
     FILE* f = std::fopen((out + "tables.bin").c_str(), "wb");
     ok &= f && std::fwrite(raw.data(), 1, raw.size(), f) == raw.size() && std::fclose(f) == 0;

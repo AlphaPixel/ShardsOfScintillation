@@ -5,7 +5,7 @@
 typedef signed char s8; typedef unsigned char u8; typedef short s16; typedef unsigned short u16; typedef int s32; typedef unsigned int u32;
 
 enum {
-    TREES = 20, SECTORS = 64, NEAR = 5, /* most candidates per sector */
+    TREES = 20, SECTORS = 64, NEAR = 7, /* most candidates per sector */
     M = 2048,          /* one metre. The world wraps every 32 m, which is 16 bits */
     ONE = 16384,       /* 1.0 in directions (2.14) */
     ANG = 1024, MAX_W = 320, MAX_H = 200, BINS = 128,
@@ -15,20 +15,34 @@ enum {
 enum { SKY0 = 0, SKY_N = 16, FLOOR0 = 16 /* white, pink, red, then the same in shadow */, HAZE = 22, TRUNK = 23, TRUNK_DARK = 24, UNSET = 255 };
 enum { T_PLAIN = 0, T_TREE = 1 /* 2 greens */, T_TREE2 = 3 /* a tree seen in a tree, 2 greens */ };
 
-struct Tree { s16 x, z, top, low; s16 k, c, s, r, trunk, tint; }; /* k: slope 2.14; c, s: normal's level and upward parts */
+/* forest.s knows these layouts: change both together */
+struct Tree { s16 x, z; s32 r14; s16 top, low, k, s, c, trunk, r, tint; }; /* k: slope; c, s: normal's level and upward parts; r14 = r << 14 */
 struct Tables {
     struct Tree tree[TREES];
-    s16 sine[ANG + ANG / 4];
-    s16 acos_[257];             /* angle (ANG per turn) from cosine 0..1 */
+    s16 sector[64 * 64];        /* byte offset of the sector's list, from direction x, z, in 1/16 steps; rounding can push them just past 1 */
     s16 rsq[RSQ];               /* 1/sqrt, 11 fraction bits, from (2.28 >> 18) */
     s16 rec[REC];               /* 1/(1+e), 2.14, from e = (i-512)/1024 */
-    s8 near_[TREES][SECTORS][NEAR + 1]; /* trees a reflected ray can meet, nearest first, -1 ends */
-    u8 sector[64 * 64];         /* from direction x, z, in 1/16 steps; rounding can push them just past 1 */
-    u8 bulge[65];               /* cos(asin(i/64)) * 128 */
+    s16 sine[ANG + ANG / 4];
+    s16 acos_[257];             /* angle (ANG per turn) from cosine 0..1 */
     u8 sky[SKY_STEPS];          /* from the ray's rise per metre, 0..4 */
+    u8 bulge[66];               /* cos(asin(i/64)) * 128 */
+    s16 near_[TREES][SECTORS][NEAR + 1]; /* byte offsets of trees a reflected ray can meet, nearest first, -1 ends */
     u8 floor[65536];            /* 256x256 texels of 1/8 m, sun shadows included */
 };
 struct View { s16 x, y, z, fx, fz; }; /* eye, and the level unit vector ahead */
+
+struct Bin { s16 nx, nz, kx, kz, kb, last, pad[2]; }; /* a line down the cone: normal (1.15), run per metre of drop (0.16), last row */
+struct Column { s16 dx, dz; s32 dd; };                 /* a screen column's level direction, and its square */
+struct Row { /* what a run of tree pixels shares */
+    const struct Bin *bin;
+    const struct Tables *t;
+    const s16 *near_;  /* this tree's lists */
+    s32 step, upup;    /* bins per pixel, 20 fraction bits; rise squared */
+    s16 up, drop2, nd, y, s, x, z, top; /* drop2: twice the drop from the tip */
+    s16 tint, tint2, coarse, bins;
+    const u8 *floor;
+};
+void trace_run(const struct Row *r, u8 *p, const struct Column *c, int n, s32 at); /* n pixels; in forest.s for the 68k */
 
 void render(const struct Tables *t, const struct View *v, u8 *out, int w, int h, int coarse /* trace every second tree pixel */);
 #ifdef COUNT_WORK
