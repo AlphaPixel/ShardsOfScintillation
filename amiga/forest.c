@@ -3,7 +3,7 @@
 #define MUL(a, b) ((s32)(s16)(a) * (s16)(b)) /* muls.w */
 #define Q14(x) ((s16)((u32)(x) << 2 >> 16)) /* x >> 14 for 16-bit results: two adds and a swap, far cheaper on a 68000 */
 #ifdef COUNT_WORK
-long tree_px, tests, hits;
+long tree_px, tests, hits, setups;
 #define COUNT(x) (x)++
 #else
 #define COUNT(x)
@@ -17,40 +17,17 @@ static u32 isqrt(u32 v) {
     return r;
 }
 
+#define PAIR(a, b) ((u32)(a) << 16 | (u16)(b))
+
 #ifndef TRACE_ASM
-/* Traces n pixels of one tree on one row. forest.s is this by hand, and must give the same bytes. */
-void trace_run(const struct Row *r, u8 *p, const struct Column *c, int n, s32 at) {
+/* Colours the pixels these rays left from. forest.s is this by hand, and must give the same bytes. */
+void trace_rays(const struct Row *r, const struct Ray *a, const struct Ray *end) {
     const struct Tables *t = r->t;
-    int again = 0;
-    for (; n; n--, p++, c++, at += r->step) {
-        const struct Bin *g;
-        const s16 *list;
-        s16 down, dn, rx, ry, rz, m, px, py, pz, i;
+    for (; a < end; a++) {
+        s16 px = a->xz >> 16, pz = a->xz, rx = a->dir >> 16, rz = a->dir, py = a->ym >> 16, m = a->ym;
+        const s16 *list = (const s16 *)((const char *)r->near_ + t->sector[((rz >> 10) << 6) + (rx >> 10) + 32 * 64 + 32]);
         int out;
-        if (*p != UNSET) { again = 0; continue; }
-        g = &r->bin[at >> 20];
-        if (r->y > g->last) { again = 0; continue; }
-        if (again) { *p = p[-1]; again = 0; continue; } /* half density: only the reflection is doubled, outlines stay sharp */
-        again = r->coarse;
         COUNT(tree_px);
-
-        /* where on the cone, and the reflection d - 2(d.n)n */
-        down = (u32)MUL(r->drop2, t->rec[(MUL(r->up, g->kb) >> 20) + REC / 2]) << 1 >> 16;
-        px = r->x + (MUL(down, g->kx) >> 16); py = r->top - down; pz = r->z + (MUL(down, g->kz) >> 16);
-        dn = (u32)(MUL(c->dx, g->nx) + MUL(c->dz, g->nz)) >> 15;
-        dn += r->nd;
-        if (dn > 0) dn = 0;
-        rx = c->dx - (MUL(dn, g->nx) >> 14); rz = c->dz - (MUL(dn, g->nz) >> 14);
-        ry = r->up - (MUL(dn, r->s) >> 13);
-
-        /* make the level part unit length; reflecting keeps the total, so one square gives its size */
-        i = (c->dd + r->upup - MUL(ry, ry)) >> 18;
-        if (i < 48) { *p = r->tint | (SKY0 + SKY_N - 1); continue; } /* nearly straight up */
-        i = t->rsq[i];
-        rx = MUL(rx, i) >> 11; rz = MUL(rz, i) >> 11;
-        m = MUL(ry, i) >> 13; /* rise per metre, 12 fraction bits */
-
-        list = (const s16 *)((const char *)r->near_ + t->sector[((rz >> 10) << 6) + (rx >> 10) + 32 * 64 + 32]);
         for (out = -1; *list >= 0; list++) {
             const struct Tree *o = (const struct Tree *)((const char *)t->tree + *list);
             s16 qx = o->x - px, qz = o->z - pz, u, y, dn2, up;
@@ -83,20 +60,87 @@ void trace_run(const struct Row *r, u8 *p, const struct Column *c, int n, s32 at
                 out = r->tint | r->floor[(z & 0xff00) | (x >> 8)];
             }
         }
-        *p = out;
+        *a->out = out;
     }
 }
 #endif
 
+/* The exact reflected ray at one pixel; 0 if it goes nearly straight up */
+static int reflect(const struct Row *r, const struct Column *c, s32 at, struct Ray *o) {
+    const struct Tables *t = r->t;
+    const struct Bin *g = &r->bin[at >> 20];
+    s16 down, dn, rx, ry, rz, i;
+    COUNT(setups);
+    /* where on the cone, and the reflection d - 2(d.n)n */
+    down = (u32)MUL(r->drop2, t->rec[(MUL(r->up, g->kb) >> 20) + REC / 2]) << 1 >> 16;
+    o->xz = PAIR(r->x + (MUL(down, g->kx) >> 16), r->z + (MUL(down, g->kz) >> 16));
+    dn = (u32)(MUL(c->dx, g->nx) + MUL(c->dz, g->nz)) >> 15;
+    dn += r->nd;
+    if (dn > 0) dn = 0;
+    rx = c->dx - Q14(MUL(dn, g->nx)); rz = c->dz - Q14(MUL(dn, g->nz));
+    ry = r->up - (MUL(dn, r->s) >> 13);
+    /* make the level part unit length; reflecting keeps the total, so one square gives its size */
+    i = (c->dd + r->upup - MUL(ry, ry)) >> 18;
+    if (i < 48) return 0;
+    i = t->rsq[i];
+    o->dir = PAIR(MUL(rx, i) >> 11, MUL(rz, i) >> 11);
+    o->ym = PAIR(r->top - down, MUL(ry, i) >> 13);
+    return 1;
+}
+static u32 slope(u32 a, u32 b, int shift) { /* per pixel, for a pair */
+    s16 hi = (s16)((b >> 16) - (a >> 16)) >> shift, lo = (s16)(b - a) >> shift;
+    return ((u32)hi << 16) + lo;
+}
+
+/* Traces n pixels of one tree on one row. Reflected rays change smoothly along it, so most are interpolated
+   between exact ones: up to 8 pixels apart in the middle, and closer near the sides, where the cone curves away. */
+static void trace_run(const struct Row *r, u8 *p, const struct Column *c, int n, s32 at) {
+    static struct Ray rays[MAX_W];
+    struct Ray *q = rays, a, b;
+    int ready = 0; /* `a` is already the exact ray here */
+    while (n > 0) {
+        int s = r->span, m, i;
+        while (s && (n <= 1 << s || at < r->edge[s] || at + (r->step << s) >= r->bins20 - r->edge[s])) s--;
+        m = 1 << s;
+        for (i = 0; i < m && p[i] != UNSET; i++) ;
+        if (i == m) ready = 0; /* all hidden */
+        else if (r->y > r->whole && r->y > r->bin[at >> 20].last && r->y > r->bin[(at + (r->step << s)) >> 20].last) ready = 0; /* all below the cone's edge */
+        else if (!ready && !reflect(r, c, at, &a)) { if (*p == UNSET) *p = r->tint | (SKY0 + SKY_N - 1); m = 1; }
+        else if (!s) {
+            if (r->y <= r->whole || r->y <= r->bin[at >> 20].last) { *q = a; q->out = p; q++; }
+            ready = 0;
+        } else {
+            u32 xz, dir, ym;
+            if (!reflect(r, c + m, at + (r->step << s), &b)) b = a; /* only when looking straight along the slope */
+            xz = slope(a.xz, b.xz, s); dir = slope(a.dir, b.dir, s); ym = slope(a.ym, b.ym, s);
+            if (r->y <= r->whole) {
+                for (i = 0; i < m; i++) {
+                    if (p[i] == UNSET) { *q = a; q->out = p + i; q++; }
+                    a.xz += xz; a.dir += dir; a.ym += ym;
+                }
+            } else {
+                s32 on = at;
+                for (i = 0; i < m; i++, on += r->step) {
+                    if (p[i] == UNSET && r->y <= r->bin[on >> 20].last) { *q = a; q->out = p + i; q++; }
+                    a.xz += xz; a.dir += dir; a.ym += ym;
+                }
+            }
+            a = b; ready = 1;
+        }
+        p += m; c += m; n -= m; at += r->step << s;
+    }
+    trace_rays(r, rays, q);
+}
+
 static void tree(const struct Tables *t, const struct View *v, int n, s16 za, s16 xa, u8 *out, int w, int h, int focal,
-                 const struct Column *col, const s16 *rise, int coarse) {
+                 const struct Column *col, const s16 *rise, int rows) {
     const struct Tree *o = &t->tree[n];
     static struct Bin bin[BINS + 1]; /* rounding can step one past the end */
     struct Row k;
     static s16 line[34], angle[34];
     s16 qx = o->x - v->x, qz = o->z - v->z, ex, ez, lx, lz, limit, ya = o->top - v->y;
     s32 rho = isqrt(MUL(qx, qx) + MUL(qz, qz)), xs, row0, span, width;
-    int j, b, bins, y, y0, y1;
+    int i, j, b, bins, y, y0, y1, whole = h; /* whole: last row that all lines down the cone reach */
     s32 cosd = MUL(o->k, ya) / rho; /* where the cone turns away from the eye */
     if (cosd > ONE - 64) return;
     limit = cosd >= 0 ? t->acos_[cosd >> 6] : ANG / 2 - t->acos_[-cosd >> 6];
@@ -136,6 +180,7 @@ static void tree(const struct Tables *t, const struct View *v, int n, s16 za, s1
         bin[b].kb = Q14(MUL(bin[b].kx, v->fx) + MUL(bin[b].kz, v->fz));
         far_ = za + (MUL(bin[b].kb, o->top - o->low) >> 16);
         bin[b].last = far_ > M / 8 ? h / 2 + (s32)(v->y - o->low) * focal / far_ : h;
+        if (bin[b].last < whole) whole = bin[b].last;
     }
 
     bin[bins] = bin[bins - 1];
@@ -143,7 +188,8 @@ static void tree(const struct Tables *t, const struct View *v, int n, s16 za, s1
     k.bin = bin; k.t = t; k.near_ = t->near_[n][0];
     k.s = o->s; k.x = o->x; k.z = o->z; k.top = o->top;
     k.tint = o->tint << 5; k.tint2 = (o->tint + T_TREE2 - T_TREE) << 5;
-    k.coarse = coarse; k.bins = bins; k.floor = t->floor;
+    k.bins20 = bins << 20; k.whole = whole;
+    k.edge[1] = (bins * 3 << 20) / 100; k.edge[2] = (bins * 6 << 20) / 100; k.edge[3] = (bins * 10 << 20) / 100; k.floor = t->floor;
     for (y = y0; y <= y1; y++) {
         s32 dy = (y << 8) + 128 - row0, left, right, at;
         int x, x1;
@@ -158,7 +204,22 @@ static void tree(const struct Tables *t, const struct View *v, int n, s16 za, s1
         k.up = rise[y]; k.upup = MUL(k.up, k.up); k.y = y;
         k.drop2 = (ya - Q14(MUL(k.up, za))) * 2; /* the drop along the vertical through the tip */
         k.nd = Q14(MUL(k.up, o->s));
-        trace_run(&k, out + y * w + x, col + x, x1 - x + 1, at);
+        k.span = right - left >= 32 << 8 ? 3 : right - left >= 16 << 8 ? 2 : right - left >= 8 << 8 ? 1 : 0;
+        {
+            u8 *p = out + y * w + x, *end = p + x1 - x + 1, *q;
+            if (y % rows && y > y0) { /* cones stretch reflections downwards: repeat this tree's pixels above, trace the rest */
+#define REPEATS(q) (((q) & 0x60) == k.tint)
+                s32 on = at;
+                for (; p < end; p++, on += k.step) if (*p == UNSET && (y <= whole || y <= bin[on >> 20].last)) {
+                    const u8 *a = p - w; /* or the pixel beside that, since each row is a little wider */
+                    if (REPEATS(a[0]) || REPEATS(*++a) || (a - 2 >= out && REPEATS(*(a -= 2)))) { *p = *a; continue; }
+                    for (q = p + 1; q < end && *q == UNSET && !REPEATS(q[-w]); q++) ;
+                    i = q - p;
+                    trace_run(&k, p, col + (p - (out + y * w)), i, on);
+                    p += i - 1; on += k.step * (i - 1);
+                }
+            } else trace_run(&k, p, col + x, end - p, at);
+        }
     }
     { /* trunk */
         int half = (s32)o->trunk * focal / za, x0 = (xs >> 8) - half, x1 = (xs >> 8) + half, x;
@@ -171,7 +232,7 @@ static void tree(const struct Tables *t, const struct View *v, int n, s16 za, s1
     }
 }
 
-void render(const struct Tables *t, const struct View *v, u8 *out, int w, int h, int coarse) {
+void render(const struct Tables *t, const struct View *v, u8 *out, int w, int h, int rows) {
     static struct Column col[MAX_W];
     static s16 rise[MAX_H], depth[TREES], across[TREES];
     static u8 order[TREES];
@@ -195,21 +256,26 @@ void render(const struct Tables *t, const struct View *v, u8 *out, int w, int h,
         for (j = n++; j > 0 && depth[order[j - 1]] > za; j--) order[j] = order[j - 1];
         order[j] = i;
     }
-    for (i = 0; i < n; i++) tree(t, v, order[i], depth[order[i]], across[order[i]], out, w, h, focal, col, rise, coarse);
+    for (i = 0; i < n; i++) tree(t, v, order[i], depth[order[i]], across[order[i]], out, w, h, focal, col, rise, rows);
 
     for (y = 0; y < h; y++) {
         u8 *p = out + y * w;
         s16 up = rise[y];
         if (up >= 0 || (s32)v->y * ONE >= -(s32)up * (15 * M)) { /* sky, or floor beyond 15 m */
             u8 c = up >= 0 ? t->sky[up >> 8] : HAZE;
-            for (x = w; x; x--, p++) if (*p == UNSET) *p = c;
+            u32 c4 = c * 0x01010101u;
+            for (x = w >> 2; x; x--, p += 4)
+                if (*(u32 *)p == 0xffffffff) *(u32 *)p = c4;
+                else for (i = 0; i < 4; i++) if (p[i] == UNSET) p[i] = c;
         } else {
             s16 d = (s32)v->y * ONE / -up;
             s32 a = MUL(d, col[0].dx) >> 6, b = MUL(d, col[0].dz) >> 6; /* world position, 8 more fraction bits */
             s32 da = ((MUL(d, col[w - 1].dx) >> 6) - a) / (w - 1), db = ((MUL(d, col[w - 1].dz) >> 6) - b) / (w - 1);
-            a += (s32)v->x << 8; b += (s32)v->z << 8;
-            for (x = w; x; x--, p++, a += da, b += db)
-                if (*p == UNSET) *p = t->floor[((b >> 8) & 0xff00) | ((a >> 16) & 0xff)];
+            a += (s32)v->x << 8; b = (u32)(b + ((s32)v->z << 8)) << 8; db = (u32)db << 8;
+#define TEXEL t->floor[((u32)b >> 16 & 0xff00) | ((u32)a >> 16 & 0xff)]
+            for (x = w >> 2; x; x--, p += 4)
+                if (*(u32 *)p == 0xffffffff) for (i = 0; i < 4; i++, a += da, b += db) p[i] = TEXEL;
+                else for (i = 0; i < 4; i++, a += da, b += db) if (p[i] == UNSET) p[i] = TEXEL;
         }
     }
 }

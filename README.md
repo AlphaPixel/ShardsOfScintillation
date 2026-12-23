@@ -93,11 +93,14 @@ walk at once. Right mouse button changes mode, left quits.
 
 Mean frames per second over 8 views, drawing plus conversion to bitplanes, in WinUAE:
 
-| Emulated machine | 160x100 half density | 160x100 | 320x200 half density | 320x200 |
+| Emulated machine | 160x100 reusing rows | 160x100 | 320x200 reusing rows | 320x200 |
 |---|---|---|---|---|
-| A1200, 68020 14 MHz, fast RAM | 3.1 | 2.1 | 1.0 | 0.6 |
-| A4000, 68030 | 5.5 | 3.8 | 1.7 | 1.1 |
-| A4000, 68040 | 9.4 | 6.3 | 2.9 | 1.8 |
+| A1200, 68020 14 MHz, fast RAM | 4.0 | 2.0 | 1.5 | 0.6 |
+| A4000, 68030 | 7.1 | 3.6 | 2.6 | 1.2 |
+| A4000, 68040 | 13.4 | 6.8 | 4.8 | 2.1 |
+
+"Reusing rows" traces trees on one row in four and repeats their colours below, since cones stretch reflections
+downwards. Outlines and floor stay at full resolution. Along a row, most reflected rays are interpolated between exact ones.
 
 WinUAE was set to 25 MHz for the 68030 and 68040 but timed instructions as if at about 28 MHz, so expect roughly 12%
 less at 25 MHz. Its 68040 timing is approximate. Not yet run on a real Amiga.

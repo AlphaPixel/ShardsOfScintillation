@@ -13,7 +13,7 @@ enum {
 };
 /* Colour = tint * 32 + base. 8 tints of 32 base colours make the 256-colour palette. */
 enum { SKY0 = 0, SKY_N = 16, FLOOR0 = 16 /* white, pink, red, then the same in shadow */, HAZE = 22, TRUNK = 23, TRUNK_DARK = 24, UNSET = 255 };
-enum { T_PLAIN = 0, T_TREE = 1 /* 2 greens */, T_TREE2 = 3 /* a tree seen in a tree, 2 greens */ };
+enum { T_PLAIN = 0, T_TREE = 1 /* 2 greens */, T_TREE2 = 5 /* a tree seen in a tree, 2 greens: 4 more, so two bits tell trees apart */ };
 
 /* forest.s knows these layouts: change both together */
 struct Tree { s16 x, z; s32 r14; s16 top, low, k, s, c, trunk, r, tint; }; /* k: slope; c, s: normal's level and upward parts; r14 = r << 14 */
@@ -39,13 +39,18 @@ struct Row { /* what a run of tree pixels shares */
     const s16 *near_;  /* this tree's lists */
     s32 step, upup;    /* bins per pixel, 20 fraction bits; rise squared */
     s16 up, drop2, nd, y, s, x, z, top; /* drop2: twice the drop from the tip */
-    s16 tint, tint2, coarse, bins;
+    s16 tint, tint2;
     const u8 *floor;
+    s32 bins20;        /* bins, 20 fraction bits */
+    s32 edge[4];       /* exact rays 2, 4 and 8 pixels apart: how far from the sides, in bins, 20 fraction bits */
+    int span, whole;   /* log2 of the most pixels between exact rays; last row the whole cone reaches */
 };
-void trace_run(const struct Row *r, u8 *p, const struct Column *c, int n, s32 at); /* n pixels; in forest.s for the 68k */
+/* A reflected ray. Pairs share a register, so interpolating costs three adds */
+struct Ray { u32 xz, dir, ym; u8 *out; }; /* start x, z; level unit direction x, z; start y, rise per metre (4.12) */
+void trace_rays(const struct Row *r, const struct Ray *a, const struct Ray *end); /* in forest.s for the 68k */
 
-void render(const struct Tables *t, const struct View *v, u8 *out, int w, int h, int coarse /* trace every second tree pixel */);
+void render(const struct Tables *t, const struct View *v, u8 *out, int w, int h, int rows /* trace trees on one row in this many */);
 #ifdef COUNT_WORK
-extern long tree_px, tests, hits;
+extern long tree_px, tests, hits, setups;
 #endif
 #endif

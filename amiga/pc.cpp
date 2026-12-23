@@ -87,7 +87,7 @@ static void bake() {
     for (int c = 0; c < 3; c++) { base[TRUNK][c] = bark[c]; base[TRUNK_DARK][c] = .7f * bark[c]; }
     const float g[2][3] = {{.14f, .52f, .24f}, {.10f, .60f, .20f}};
     float tint[8][3];
-    for (int i = 0; i < 8; i++) for (int c = 0; c < 3; c++) tint[i][c] = i == 1 || i == 2 ? g[i - 1][c] : i == 3 || i == 4 ? g[i - 3][c] * .55f : 1;
+    for (int i = 0; i < 8; i++) for (int c = 0; c < 3; c++) tint[i][c] = i == 1 || i == 2 ? g[i - 1][c] : i == 5 || i == 6 ? g[i - 5][c] * .55f : 1;
     for (int i = 0; i < 256; i++) for (int c = 0; c < 3; c++) pal[i][c] = uint8_t(255 * std::pow(std::min(1.f, base[i & 31][c] * tint[i >> 5][c]), 1 / 2.2f) + .5f);
 }
 
@@ -126,12 +126,12 @@ static int exact(F3 o, F3 d, int self, int bounce) {
     int c = exact(p, r, who, 1), tint = T.tree[who].tint;
     return c & 256 ? (c & 31) | (tint + T_TREE2 - T_TREE) << 5 : c | tint << 5;
 }
-static bool check(int w, int h, int coarse) {
+static bool check(int w, int h, int rows) {
     static u8 buf[MAX_W * MAX_H];
     long off = 0, all = 0;
     for (int k = 0; k < 40; k++) { // all round the walk
         View v = view(k / 40.f + .01f);
-        render(&T, &v, buf, w, h, coarse);
+        render(&T, &v, buf, w, h, rows);
         float f = float(h * 887 >> 10), fx = v.fx / F1, fz = v.fz / F1;
         for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
             float a = (x + .5f - w / 2) / f, b = (h / 2 - y - .5f) / f;
@@ -140,38 +140,38 @@ static bool check(int w, int h, int coarse) {
             off += worst > 24; all++;
         }
     }
-    std::printf("%dx%d%s: %.1f%% of pixels visibly differ from floating-point brute force\n", w, h, coarse ? " coarse" : "", 100. * off / all);
-    return 100. * off / all < (coarse ? 10 : 5);
+    std::printf("%dx%d, trees traced on 1 row in %d: %.1f%% of pixels visibly differ from floating-point brute force\n", w, h, rows, 100. * off / all);
+    return 100. * off / all < 5;
 }
 
-static Image frame(float turn, int w, int h, int zoom, int coarse) {
+static Image frame(float turn, int w, int h, int zoom, int rows) {
     static u8 buf[MAX_W * MAX_H];
     View v = view(turn);
-    render(&T, &v, buf, w, h, coarse);
+    render(&T, &v, buf, w, h, rows);
     Image im{w * zoom, h * zoom, std::vector<uint8_t>(size_t(w) * h * zoom * zoom * 4)};
     for (int y = 0; y < im.h; y++)
         for (int x = 0; x < im.w; x++) { uint8_t* o = &im.rgba[(size_t(y) * im.w + x) * 4]; std::memcpy(o, pal[buf[y / zoom * w + x / zoom]], 3); o[3] = 255; }
     return im;
 }
 
-static_assert(offsetof(Tables, sector) == 480 && offsetof(Tables, rsq) == 8672 && offsetof(Tables, rec) == 13280 && offsetof(Tables, sky) == 18402 &&
+static_assert(offsetof(Tables, sector) == 480 && offsetof(Tables, sky) == 18402 &&
               offsetof(Tables, bulge) == 18658, "forest.s holds these offsets");
 
 int main(int argc, char** argv) { // forest OUTDIR
     if (argc != 2) { std::puts("forest OUTPUT-FOLDER"); return 2; }
     std::string out = std::string(argv[1]) + "/";
     bake();
-    bool ok = check(160, 100, 0) & check(320, 200, 0) & check(160, 100, 1) & check(320, 200, 1);
+    bool ok = check(160, 100, 1) & check(320, 200, 1) & check(160, 100, 4) & check(320, 200, 4);
 #ifdef COUNT_WORK
-    tree_px = tests = hits = 0;
+    tree_px = tests = hits = setups = 0;
 #endif
     for (int i = 0; i < 4; i++) {
-        ok &= write_image(out + "lo" + std::to_string(i) + ".png", frame(i / 4.f + .06f, 160, 100, 4, 0), 90);
-        ok &= write_image(out + "hi" + std::to_string(i) + ".png", frame(i / 4.f + .06f, 320, 200, 2, 0), 90);
-        ok &= write_image(out + "co" + std::to_string(i) + ".png", frame(i / 4.f + .06f, 320, 200, 2, 1), 90);
+        ok &= write_image(out + "lo" + std::to_string(i) + ".png", frame(i / 4.f + .06f, 160, 100, 4, 1), 90);
+        ok &= write_image(out + "hi" + std::to_string(i) + ".png", frame(i / 4.f + .06f, 320, 200, 2, 1), 90);
+        ok &= write_image(out + "co" + std::to_string(i) + ".png", frame(i / 4.f + .06f, 320, 200, 2, 4), 90);
     }
 #ifdef COUNT_WORK
-    std::printf("320x200 + 160x100, mean of 4 views: %ld tree pixels, %.2f tests each, %.0f%% hit a tree\n", tree_px / 4, double(tests) / tree_px, 100. * hits / tree_px);
+    std::printf("320x200 + 160x100, mean of 4 views: %ld tree pixels, %.2f tests each, %.0f%% hit a tree, %.2f exact rays\n", tree_px / 4, double(tests) / tree_px, 100. * hits / tree_px, double(setups) / tree_px);
 #endif
     // s16 fields swapped, bytes as they are; then 256 views round the walk, and the palette
     std::vector<uint8_t> raw(reinterpret_cast<uint8_t*>(&T), reinterpret_cast<uint8_t*>(&T + 1));
