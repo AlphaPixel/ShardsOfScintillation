@@ -173,12 +173,13 @@ int main(int argc, char** argv) { // forest OUTDIR
 #ifdef COUNT_WORK
     std::printf("320x200 + 160x100, mean of 4 views: %ld tree pixels, %.2f tests each, %.0f%% hit a tree\n", tree_px / 4, double(tests) / tree_px, 100. * hits / tree_px);
 #endif
-    // s16 fields swapped, bytes as they are; then 8 views for the 68k
+    // s16 fields swapped, bytes as they are; then 256 views round the walk, and the palette
     std::vector<uint8_t> raw(reinterpret_cast<uint8_t*>(&T), reinterpret_cast<uint8_t*>(&T + 1));
     auto swap = [&](size_t from, size_t to) { for (size_t i = from; i < to; i += 2) std::swap(raw[i], raw[i + 1]); };
     swap(0, offsetof(Tables, sky)); swap(offsetof(Tables, near_), offsetof(Tables, floor));
     for (int i = 0; i < TREES; i++) { uint8_t* r = &raw[i * sizeof(Tree) + offsetof(Tree, r14)]; std::swap(r[0], r[2]); std::swap(r[1], r[3]); }
-    for (int i = 0; i < 8; i++) { View v = view(i / 8.f + .06f); size_t at = raw.size(); raw.resize(at + sizeof v); std::memcpy(&raw[at], &v, sizeof v); swap(at, raw.size()); }
+    for (int i = 0; i < 256; i++) { View v = view(i / 256.f + .06f); size_t at = raw.size(); raw.resize(at + sizeof v); std::memcpy(&raw[at], &v, sizeof v); swap(at, raw.size()); }
+    raw.insert(raw.end(), &pal[0][0], &pal[0][0] + sizeof pal);
     FILE* f = std::fopen((out + "tables.bin").c_str(), "wb");
     ok &= f && std::fwrite(raw.data(), 1, raw.size(), f) == raw.size() && std::fclose(f) == 0;
     return ok ? 0 : 1;

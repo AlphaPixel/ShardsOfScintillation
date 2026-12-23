@@ -80,6 +80,28 @@ With 2, 4 (default) and 8 edge rays a frame takes 21.7, 28.0 and 44.6 ms; the fr
 when needed. This laptop chip's clock varies by up to 2x, so compare rows only when the first pass time (ids)
 matches. The CPU renderer takes about 0.4 s for the same frame with 4 edge rays, on 8 threads.
 
+## Amiga
+
+`amiga/` holds a 20-tree, integer-only version for 680x0, with its inner loop in assembly. `ctest` builds it for the
+PC and checks it against exact maths. `forest` is the AGA program: 256 colours, double buffered, 68020 or better,
+Kickstart 3.0 or later. On Linux, with python3 and `gcc-m68k-linux-gnu`, after running the PC version:
+
+    sh amiga/build.sh build/tables.bin
+
+Run `forest` from the Amiga shell to time every mode, write `forest.txt` and then walk; `forest 1` to `forest 4`
+walk at once. Right mouse button changes mode, left quits.
+
+Mean frames per second over 8 views, drawing plus conversion to bitplanes, in WinUAE:
+
+| Emulated machine | 160x100 half density | 160x100 | 320x200 half density | 320x200 |
+|---|---|---|---|---|
+| A1200, 68020 14 MHz, fast RAM | 3.1 | 2.1 | 1.0 | 0.6 |
+| A4000, 68030 | 5.5 | 3.8 | 1.7 | 1.1 |
+| A4000, 68040 | 9.4 | 6.3 | 2.9 | 1.8 |
+
+WinUAE was set to 25 MHz for the 68030 and 68040 but timed instructions as if at about 28 MHz, so expect roughly 12%
+less at 25 MHz. Its 68040 timing is approximate. Not yet run on a real Amiga.
+
 ## Known limits
 
 - No CSG yet. At most 2040 objects, and 4 per grid cell.
