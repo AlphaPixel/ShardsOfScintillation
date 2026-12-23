@@ -108,6 +108,9 @@ Run `forest` from the Amiga shell to time all three sizes, write `forest.txt` an
 `forest 2` (256x160) and `forest 3` (320x200) walk at once. `forest 4` picks the largest size that holds 6 frames a
 second, and `forest 4 9` the largest that holds 9. Right mouse button changes size, left quits.
 
+On Windows with Amiga Forever, `amiga\winuae\a1200.cmd`, `a4000-030.cmd` and `a4000-040.cmd` run the built
+`build\amiga\forest` at 320x200 on those emulated machines. Arguments go to `forest`: `a1200.cmd 1`, `a4000-040.cmd "4 9"`.
+
 Mean frames per second shown over 8 views, in WinUAE:
 
 | Emulated machine | 160x100 | 256x160 | 320x200 |
