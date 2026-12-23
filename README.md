@@ -83,7 +83,7 @@ matches. The CPU renderer takes about 0.4 s for the same frame with 4 edge rays,
 ## Amiga
 
 `amiga/` holds a 20-tree, integer-only version for 680x0, with its inner loop in assembly. `ctest` builds it for the
-PC and checks it against exact maths. `forest` is the AGA program: 256 colours, double buffered, 68020 or better,
+PC and checks it against exact maths. `forest` is the AGA program: 256 colours, triple buffered, 68020 or better,
 Kickstart 3.0 or later. On Linux, with python3 and `gcc-m68k-linux-gnu`, after running the PC version:
 
     sh amiga/build.sh build/tables.bin
@@ -91,13 +91,13 @@ Kickstart 3.0 or later. On Linux, with python3 and `gcc-m68k-linux-gnu`, after r
 Run `forest` from the Amiga shell to time every mode, write `forest.txt` and then walk; `forest 1` to `forest 4`
 walk at once. Right mouse button changes mode, left quits.
 
-Mean frames per second over 8 views, drawing plus conversion to bitplanes, in WinUAE:
+Mean frames per second shown over 8 views, in WinUAE:
 
 | Emulated machine | 160x100 reusing rows | 160x100 | 320x200 reusing rows | 320x200 |
 |---|---|---|---|---|
-| A1200, 68020 14 MHz, fast RAM | 4.0 | 2.0 | 1.5 | 0.6 |
-| A4000, 68030 | 7.1 | 3.6 | 2.6 | 1.2 |
-| A4000, 68040 | 13.4 | 6.8 | 4.8 | 2.1 |
+| A1200, 68020 14 MHz, fast RAM | 5.0 | 2.1 | 1.7 | 0.6 |
+| A4000, 68030 | 9.0 | 3.9 | 3.0 | 1.2 |
+| A4000, 68040 | 15.3 | 7.1 | 5.4 | 2.2 |
 
 "Reusing rows" traces trees on one row in four and repeats their colours below, since cones stretch reflections
 downwards. Outlines and floor stay at full resolution. Along a row, most reflected rays are interpolated between exact ones.

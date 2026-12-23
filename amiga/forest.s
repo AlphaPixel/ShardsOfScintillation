@@ -1,4 +1,4 @@
-* trace_rays from forest.c by hand, for any 680x0. The C version is the reference: both must give the same bytes.
+* trace_rays and fill_floor from forest.c by hand, for any 680x0. The C versions are the reference: both must give the same bytes.
 * GNU as: --register-prefix-optional. vasm (mot syntax): change .globl to xdef.
 *
 * a1 ray (already stepped past)  a5 tables  a6 row
@@ -182,4 +182,57 @@ done:   movea.l -4(a1),a0
 more:   cmpa.l  56(sp),a1
         bcs     ray
         movem.l (sp)+,d2-d7/a2-a6
+        rts
+
+* a0 pixel  a1 texture  d0 row texel.fraction and column fraction  d1 column texel and more row fraction
+* d2, d3 their steps  d4 texel address  d6 longs left  d7 UNSET. Only addx touches the X flag in the loops.
+        .globl fill_floor
+fill_floor:
+        movem.l d2-d7,-(sp)
+        movea.l 28(sp),a0
+        move.l  32(sp),d6
+        move.w  36(sp),d1
+        move.w  38(sp),d0
+        swap    d0
+        move.w  40(sp),d0
+        swap    d1
+        move.w  42(sp),d1
+        swap    d1
+        move.w  44(sp),d3
+        move.w  46(sp),d2
+        swap    d2
+        move.w  48(sp),d2
+        swap    d3
+        move.w  50(sp),d3
+        swap    d3
+        movea.l 52(sp),a1
+        moveq   #-1,d7
+        subq.w  #1,d6
+        move.l  d2,d4
+        clr.w   d4
+        add.l   d4,d0
+        moveq   #0,d4
+four:   cmp.l   (a0),d7
+        bne.s   some
+        .rept   4
+        move.w  d0,d4
+        move.b  d1,d4
+        move.b  (a1,d4.l),(a0)+
+        addx.l  d3,d1
+        addx.l  d2,d0
+        .endr
+        dbra    d6,four
+        movem.l (sp)+,d2-d7
+        rts
+some:   .rept   4
+        cmp.b   (a0)+,d7
+        bne.s   1f
+        move.w  d0,d4
+        move.b  d1,d4
+        move.b  (a1,d4.l),-1(a0)
+1:      addx.l  d3,d1
+        addx.l  d2,d0
+        .endr
+        dbra    d6,four
+        movem.l (sp)+,d2-d7
         rts

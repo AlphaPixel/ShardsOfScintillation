@@ -48,6 +48,7 @@ struct Row { /* what a run of tree pixels shares */
 /* A reflected ray. Pairs share a register, so interpolating costs three adds */
 struct Ray { u32 xz, dir, ym; u8 *out; }; /* start x, z; level unit direction x, z; start y, rise per metre (4.12) */
 void trace_rays(const struct Row *r, const struct Ray *a, const struct Ray *end); /* in forest.s for the 68k */
+void fill_floor(u8 *p, int n, u32 a, u32 b, u32 da, u32 db, const u8 *floor); /* 4n pixels where UNSET; also in forest.s */
 
 void render(const struct Tables *t, const struct View *v, u8 *out, int w, int h, int rows /* trace trees on one row in this many */);
 #ifdef COUNT_WORK

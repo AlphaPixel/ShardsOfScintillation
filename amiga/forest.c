@@ -63,6 +63,18 @@ void trace_rays(const struct Row *r, const struct Ray *a, const struct Ray *end)
         *a->out = out;
     }
 }
+
+/* The floor at a, b: texels in bits 16-23 and 24-31. Kept as two registers, each with one's texel and the other's
+   fraction, so that the carries chain round (addx) and a texel's address is two moves. */
+void fill_floor(u8 *p, int n, u32 a, u32 b, u32 da, u32 db, const u8 *floor) {
+    u32 v = a << 16 | b >> 16, u = b << 16 | a >> 16, dv = da << 16 | db >> 16, du = db << 16 | da >> 16, was = v;
+    int x = (v += da << 16) < was; /* its carry is used a pixel late, so start a pixel ahead */
+#define ADDX(r, d) (was = r, r += d + x, x = x ? r <= was : r < was)
+    for (n *= 4; n; n--, p++) {
+        if (*p == UNSET) *p = floor[(v & 0xff00) | (u & 0xff)];
+        ADDX(u, du); ADDX(v, dv);
+    }
+}
 #endif
 
 /* The exact reflected ray at one pixel; 0 if it goes nearly straight up */
@@ -209,14 +221,20 @@ static void tree(const struct Tables *t, const struct View *v, int n, s16 za, s1
             u8 *p = out + y * w + x, *end = p + x1 - x + 1, *q;
             if (y % rows && y > y0) { /* cones stretch reflections downwards: repeat this tree's pixels above, trace the rest */
 #define REPEATS(q) (((q) & 0x60) == k.tint)
-                s32 on = at;
-                for (; p < end; p++, on += k.step) if (*p == UNSET && (y <= whole || y <= bin[on >> 20].last)) {
-                    const u8 *a = p - w; /* or the pixel beside that, since each row is a little wider */
-                    if (REPEATS(a[0]) || REPEATS(*++a) || (a - 2 >= out && REPEATS(*(a -= 2)))) { *p = *a; continue; }
-                    for (q = p + 1; q < end && *q == UNSET && !REPEATS(q[-w]); q++) ;
-                    i = q - p;
-                    trace_run(&k, p, col + (p - (out + y * w)), i, on);
-                    p += i - 1; on += k.step * (i - 1);
+                s32 on = at, step4 = k.step << 2;
+                u32 tint4 = k.tint * 0x01010101u;
+                for (; p < end; p++, on += k.step) {
+                    if (y <= whole) while (!((p - out) & 3) && end - p >= 4 && *(u32 *)p == 0xffffffff && (*(u32 *)(p - w) & 0x60606060) == tint4) {
+                        *(u32 *)p = *(u32 *)(p - w); p += 4; on += step4;
+                    }
+                    if (p < end && *p == UNSET && (y <= whole || y <= bin[on >> 20].last)) {
+                        const u8 *a = p - w; /* or the pixel beside that, since each row is a little wider */
+                        if (REPEATS(a[0]) || REPEATS(*++a) || (a - 2 >= out && REPEATS(*(a -= 2)))) { *p = *a; continue; }
+                        for (q = p + 1; q < end && *q == UNSET && !REPEATS(q[-w]); q++) ;
+                        i = q - p;
+                        trace_run(&k, p, col + (p - (out + y * w)), i, on);
+                        p += i - 1; on += k.step * (i - 1);
+                    }
                 }
             } else trace_run(&k, p, col + x, end - p, at);
         }
@@ -238,7 +256,7 @@ void render(const struct Tables *t, const struct View *v, u8 *out, int w, int h,
     static u8 order[TREES];
     int focal = h * 887 >> 10, i, j, n = 0, x, y; /* 60 degrees high */
     u32 *q = (u32 *)out;
-    for (i = w * h >> 2; i; i--) *q++ = 0xffffffff;
+    for (i = w * h >> 4; i; i--) { *q++ = 0xffffffff; *q++ = 0xffffffff; *q++ = 0xffffffff; *q++ = 0xffffffff; }
     for (x = 0; x < w; x++) {
         s16 k = (s32)(2 * x + 1 - w) * (ONE / 2) / focal; /* right = (-fz, fx) */
         col[x].dx = v->fx - Q14(MUL(k, v->fz)); col[x].dz = v->fz + Q14(MUL(k, v->fx));
@@ -272,10 +290,7 @@ void render(const struct Tables *t, const struct View *v, u8 *out, int w, int h,
             s32 a = MUL(d, col[0].dx) >> 6, b = MUL(d, col[0].dz) >> 6; /* world position, 8 more fraction bits */
             s32 da = ((MUL(d, col[w - 1].dx) >> 6) - a) / (w - 1), db = ((MUL(d, col[w - 1].dz) >> 6) - b) / (w - 1);
             a += (s32)v->x << 8; b = (u32)(b + ((s32)v->z << 8)) << 8; db = (u32)db << 8;
-#define TEXEL t->floor[((u32)b >> 16 & 0xff00) | ((u32)a >> 16 & 0xff)]
-            for (x = w >> 2; x; x--, p += 4)
-                if (*(u32 *)p == 0xffffffff) for (i = 0; i < 4; i++, a += da, b += db) p[i] = TEXEL;
-                else for (i = 0; i < 4; i++, a += da, b += db) if (p[i] == UNSET) p[i] = TEXEL;
+            fill_floor(p, w >> 2, a, b, da, db, t->floor);
         }
     }
 }
