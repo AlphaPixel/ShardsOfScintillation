@@ -204,7 +204,8 @@ bool make_swapchain() {
     auto r = vkb::SwapchainBuilder(dev)
                  .set_old_swapchain(swap)
                  .set_desired_format({VK_FORMAT_B8G8R8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR})
-                 .set_desired_present_mode(use_vsync ? VK_PRESENT_MODE_FIFO_KHR : VK_PRESENT_MODE_IMMEDIATE_KHR)
+                 // neither tears, but FIFO drops to 30 fps on laptops whose screen hangs off the other GPU
+                 .set_desired_present_mode(use_vsync ? VK_PRESENT_MODE_MAILBOX_KHR : VK_PRESENT_MODE_IMMEDIATE_KHR)
                  .add_fallback_present_mode(VK_PRESENT_MODE_FIFO_KHR)
                  .set_desired_extent(uint32_t(w), uint32_t(h))
                  .build();
