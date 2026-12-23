@@ -19,6 +19,9 @@ static u32 isqrt(u32 v) {
 
 #define PAIR(a, b) ((u32)(a) << 16 | (u16)(b))
 
+/* Two pixels to fill between without tracing: the same colour, or neighbouring shades of sky */
+#define ALIKE(a, b) ((a) == (b) || ((u8)((a) - (b) + 1) <= 2 && !(((a) | (b)) & 16) && !(((a) ^ (b)) & 0xe0)))
+
 #ifndef TRACE_ASM
 /* Colours the pixels these rays left from. forest.s is this by hand, and must give the same bytes. */
 void trace_rays(const struct Row *r, const struct Ray *a, const struct Ray *end) {
@@ -64,6 +67,11 @@ void trace_rays(const struct Row *r, const struct Ray *a, const struct Ray *end)
     }
 }
 
+/* Fills the UNSET pixels p..end that match in this tree's rows sw bytes above and below. tint is 1 to 3, << 5 */
+void fill_between(u8 *p, u8 *end, int sw, int tint) {
+    for (; p < end; p++) if (*p == UNSET && (p[sw] & 0x60) == tint && ALIKE(p[-sw], p[sw])) *p = p[sw];
+}
+
 /* The floor at a, b: texels in bits 16-23 and 24-31. Kept as two registers, each with one's texel and the other's
    fraction, so that the carries chain round (addx) and a texel's address is two moves. */
 void fill_floor(u8 *p, int n, u32 a, u32 b, u32 da, u32 db, const u8 *floor) {
@@ -104,55 +112,76 @@ static u32 slope(u32 a, u32 b, int shift) { /* per pixel, for a pair */
     return ((u32)hi << 16) + lo;
 }
 
-/* Traces n pixels of one tree on one row. Reflected rays change smoothly along it, so most are interpolated
-   between exact ones: up to 8 pixels apart in the middle, and closer near the sides, where the cone curves away. */
+#define MEAN(a, b) (((a) & (b)) + ((((a) ^ (b)) & 0xfffefffe) >> 1)) /* of the unsigned halves */
+#define FLIP 0x80008000u /* makes signed halves sort as unsigned ones */
+
+/* Rays wait here, so that many are traced per call. All leave from one tree, and from rows that do not depend on each other */
+enum { QUEUE = 512 };
+static struct Ray rays[QUEUE], *queued = rays;
+
+/* Traces the queue, then the pixels between two of its rays that came out different */
+static void flush(const struct Row *r) {
+    static struct Ray between[QUEUE];
+    struct Ray *o = between;
+    const struct Ray *k;
+    trace_rays(r, rays, queued);
+    for (k = rays + 1; k < queued; k++) if (k->out - k[-1].out == 2) {
+        u8 *mid = k->out - 1;
+        if (*mid != UNSET) continue;
+        if (ALIKE(mid[-1], mid[1])) *mid = mid[1];
+        else {
+            o->xz = k[-1].xz + slope(k[-1].xz, k->xz, 1);
+            o->dir = MEAN(k[-1].dir ^ FLIP, k->dir ^ FLIP) ^ FLIP; o->ym = MEAN(k[-1].ym ^ FLIP, k->ym ^ FLIP) ^ FLIP;
+            o->out = mid; o++;
+        }
+    }
+    trace_rays(r, between, o);
+    queued = rays;
+}
+
+/* Queues every second one of n pixels of a tree on one row, and the last.
+   Reflected rays change smoothly along a row, so most are interpolated between exact ones: up to 8 pixels apart in
+   the middle, and closer near the sides, where the cone curves away. */
 static void trace_run(const struct Row *r, u8 *p, const struct Column *c, int n, s32 at) {
-    static struct Ray rays[MAX_W];
-    struct Ray *q = rays, a, b;
+    struct Ray *q, a, b;
     int ready = 0; /* `a` is already the exact ray here */
-    while (n > 0) {
-        int s = r->span, m, i;
+    if (queued + n > rays + QUEUE) flush(r);
+    for (q = queued; n > 0;) {
+        int s = n > 2 ? r->span : 0, m, i;
         while (s && (n <= 1 << s || at < r->edge[s] || at + (r->step << s) >= r->bins20 - r->edge[s])) s--;
-        m = 1 << s;
-        for (i = 0; i < m && p[i] != UNSET; i++) ;
-        if (i == m) ready = 0; /* all hidden */
-        else if (r->y > r->whole && r->y > r->bin[at >> 20].last && r->y > r->bin[(at + (r->step << s)) >> 20].last) ready = 0; /* all below the cone's edge */
-        else if (!ready && !reflect(r, c, at, &a)) { if (*p == UNSET) *p = r->tint | (SKY0 + SKY_N - 1); m = 1; }
-        else if (!s) {
-            if (r->y <= r->whole || r->y <= r->bin[at >> 20].last) { *q = a; q->out = p; q++; }
-            ready = 0;
+        if (s < 2) {
+            m = r->all || n == 2 ? 1 : 2;
+            if (ready) *q = a;
+            else if (!reflect(r, c, at, q)) { *p = r->tint | (SKY0 + SKY_N - 1); m = 1; goto next; }
+            q->out = p; q++; ready = 0;
         } else {
             u32 xz, dir, ym;
+            m = 1 << s;
+            if (!ready && !reflect(r, c, at, &a)) { *p = r->tint | (SKY0 + SKY_N - 1); m = 1; goto next; }
             if (!reflect(r, c + m, at + (r->step << s), &b)) b = a; /* only when looking straight along the slope */
-            xz = slope(a.xz, b.xz, s); dir = slope(a.dir, b.dir, s); ym = slope(a.ym, b.ym, s);
-            if (r->y <= r->whole) {
-                for (i = 0; i < m; i++) {
-                    if (p[i] == UNSET) { *q = a; q->out = p + i; q++; }
-                    a.xz += xz; a.dir += dir; a.ym += ym;
-                }
-            } else {
-                s32 on = at;
-                for (i = 0; i < m; i++, on += r->step) {
-                    if (p[i] == UNSET && r->y <= r->bin[on >> 20].last) { *q = a; q->out = p + i; q++; }
-                    a.xz += xz; a.dir += dir; a.ym += ym;
-                }
+            xz = slope(a.xz, b.xz, s - 1); dir = slope(a.dir, b.dir, s - 1); ym = slope(a.ym, b.ym, s - 1);
+            for (i = 0; i < m; i += 2) {
+                *q = a; q->out = p + i; q++;
+                a.xz += xz; a.dir += dir; a.ym += ym;
             }
             a = b; ready = 1;
         }
-        p += m; c += m; n -= m; at += r->step << s;
+    next:
+        p += m; c += m; n -= m;
+        if (n > 0) at += r->step * m;
     }
-    trace_rays(r, rays, q);
+    queued = q;
 }
 
 static void tree(const struct Tables *t, const struct View *v, int n, s16 za, s16 xa, u8 *out, int w, int h, int focal,
-                 const struct Column *col, const s16 *rise, int rows) {
+                 const struct Column *col, const s16 *rise, int all) {
     const struct Tree *o = &t->tree[n];
     static struct Bin bin[BINS + 1]; /* rounding can step one past the end */
     struct Row k;
     static s16 line[34], angle[34];
     s16 qx = o->x - v->x, qz = o->z - v->z, ex, ez, lx, lz, limit, ya = o->top - v->y;
     s32 rho = isqrt(MUL(qx, qx) + MUL(qz, qz)), xs, row0, span, width;
-    int i, j, b, bins, y, y0, y1, whole = h; /* whole: last row that all lines down the cone reach */
+    int j, b, bins, y, y0, y1, step, pace, whole = h; /* whole: last row that all lines down the cone reach */
     s32 cosd = MUL(o->k, ya) / rho; /* where the cone turns away from the eye */
     if (cosd > ONE - 64) return;
     limit = cosd >= 0 ? t->acos_[cosd >> 6] : ANG / 2 - t->acos_[-cosd >> 6];
@@ -200,9 +229,11 @@ static void tree(const struct Tables *t, const struct View *v, int n, s16 za, s1
     k.bin = bin; k.t = t; k.near_ = t->near_[n][0];
     k.s = o->s; k.x = o->x; k.z = o->z; k.top = o->top;
     k.tint = o->tint << 5; k.tint2 = (o->tint + T_TREE2 - T_TREE) << 5;
-    k.bins20 = bins << 20; k.whole = whole;
+    k.all = all; k.bins20 = bins << 20;
     k.edge[1] = (bins * 3 << 20) / 100; k.edge[2] = (bins * 6 << 20) / 100; k.edge[3] = (bins * 10 << 20) / 100; k.floor = t->floor;
-    for (y = y0; y <= y1; y++) {
+    /* Every 8th row, then the rows halfway between, and so on: pixels that match above and below are filled, not traced */
+    for (step = all ? 1 : 8; step; flush(&k), step >>= 1)
+    for (y = all ? y0 : step == 8 ? (y0 + 7) & -8 : ((y0 + step - 1) & -(2 * step)) + step, pace = all || step == 8 ? step : 2 * step; y <= y1; y += pace) {
         s32 dy = (y << 8) + 128 - row0, left, right, at;
         int x, x1;
         if (dy <= 0) continue;
@@ -213,30 +244,33 @@ static void tree(const struct Tables *t, const struct View *v, int n, s16 za, s1
         if (x < 0) x = 0;
         if (x1 >= w) x1 = w - 1;
         at = ((x << 8) + 128 - left) * (k.step >> 8);
-        k.up = rise[y]; k.upup = MUL(k.up, k.up); k.y = y;
+        k.up = rise[y]; k.upup = MUL(k.up, k.up);
         k.drop2 = (ya - Q14(MUL(k.up, za))) * 2; /* the drop along the vertical through the tip */
         k.nd = Q14(MUL(k.up, o->s));
-        k.span = right - left >= 32 << 8 ? 3 : right - left >= 16 << 8 ? 2 : right - left >= 8 << 8 ? 1 : 0;
+        k.span = all ? 0 : right - left >= 32 << 8 ? 3 : right - left >= 16 << 8 ? 2 : right - left >= 8 << 8 ? 1 : 0;
         {
             u8 *p = out + y * w + x, *end = p + x1 - x + 1, *q;
-            if (y % rows && y > y0) { /* cones stretch reflections downwards: repeat this tree's pixels above, trace the rest */
-#define REPEATS(q) (((q) & 0x60) == k.tint)
-                s32 on = at, step4 = k.step << 2;
-                u32 tint4 = k.tint * 0x01010101u;
-                for (; p < end; p++, on += k.step) {
-                    if (y <= whole) while (!((p - out) & 3) && end - p >= 4 && *(u32 *)p == 0xffffffff && (*(u32 *)(p - w) & 0x60606060) == tint4) {
-                        *(u32 *)p = *(u32 *)(p - w); p += 4; on += step4;
-                    }
-                    if (p < end && *p == UNSET && (y <= whole || y <= bin[on >> 20].last)) {
-                        const u8 *a = p - w; /* or the pixel beside that, since each row is a little wider */
-                        if (REPEATS(a[0]) || REPEATS(*++a) || (a - 2 >= out && REPEATS(*(a -= 2)))) { *p = *a; continue; }
-                        for (q = p + 1; q < end && *q == UNSET && !REPEATS(q[-w]); q++) ;
-                        i = q - p;
-                        trace_run(&k, p, col + (p - (out + y * w)), i, on);
-                        p += i - 1; on += k.step * (i - 1);
-                    }
+            int sw = !all && step < 8 && y - step >= y0 && y + step <= y1 ? step * w : 0; /* to the rows to fill between, if any */
+#define HAS_UNSET(v) ((((v) & 0x7f7f7f7f) + 0x01010101) & (v) & 0x80808080)
+            const u8 *row = out + y * w;
+            if (y > whole) { /* the cone's edge curves up at both sides */
+                while (p < end && y > bin[at >> 20].last) { p++; at += k.step; }
+                while (p < end && y > bin[(at + (s32)(end - 1 - p) * k.step) >> 20].last) end--;
+            }
+            if (sw) fill_between(p, end, sw, k.tint);
+            for (;;) {
+                const u8 *from = p;
+                while (p < end && *p != UNSET) {
+                    p++;
+                    if (!((p - out) & 3)) while (p < end && !HAS_UNSET(*(u32 *)p)) p += 4;
                 }
-            } else trace_run(&k, p, col + x, end - p, at);
+                if (p >= end) break;
+                at += (p - from) * k.step;
+                for (q = p + 1; q < end && *q == UNSET; q++) ;
+                trace_run(&k, p, col + (p - row), q - p, at);
+                at += (q - p) * k.step;
+                p = q;
+            }
         }
     }
     { /* trunk */
@@ -250,7 +284,7 @@ static void tree(const struct Tables *t, const struct View *v, int n, s16 za, s1
     }
 }
 
-void render(const struct Tables *t, const struct View *v, u8 *out, int w, int h, int rows) {
+void render(const struct Tables *t, const struct View *v, u8 *out, int w, int h, int all) {
     static struct Column col[MAX_W];
     static s16 rise[MAX_H], depth[TREES], across[TREES];
     static u8 order[TREES];
@@ -274,7 +308,7 @@ void render(const struct Tables *t, const struct View *v, u8 *out, int w, int h,
         for (j = n++; j > 0 && depth[order[j - 1]] > za; j--) order[j] = order[j - 1];
         order[j] = i;
     }
-    for (i = 0; i < n; i++) tree(t, v, order[i], depth[order[i]], across[order[i]], out, w, h, focal, col, rise, rows);
+    for (i = 0; i < n; i++) tree(t, v, order[i], depth[order[i]], across[order[i]], out, w, h, focal, col, rise, all);
 
     for (y = 0; y < h; y++) {
         u8 *p = out + y * w;

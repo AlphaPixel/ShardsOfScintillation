@@ -88,19 +88,20 @@ Kickstart 3.0 or later. On Linux, with python3 and `gcc-m68k-linux-gnu`, after r
 
     sh amiga/build.sh build/tables.bin
 
-Run `forest` from the Amiga shell to time every mode, write `forest.txt` and then walk; `forest 1` to `forest 4`
-walk at once. Right mouse button changes mode, left quits.
+Run `forest` from the Amiga shell to time both sizes, write `forest.txt` and then walk; `forest 1` (160x100) and
+`forest 2` (320x200) walk at once. Right mouse button changes size, left quits.
 
 Mean frames per second shown over 8 views, in WinUAE:
 
-| Emulated machine | 160x100 reusing rows | 160x100 | 320x200 reusing rows | 320x200 |
-|---|---|---|---|---|
-| A1200, 68020 14 MHz, fast RAM | 5.0 | 2.1 | 1.7 | 0.6 |
-| A4000, 68030 | 9.0 | 3.9 | 3.0 | 1.2 |
-| A4000, 68040 | 15.3 | 7.1 | 5.4 | 2.2 |
+| Emulated machine | 160x100 | 320x200 |
+|---|---|---|
+| A1200, 68020 14 MHz, fast RAM | 4.0 | 1.5 |
+| A4000, 68030 | 7.2 | 2.7 |
+| A4000, 68040 | 12.7 | 4.9 |
 
-"Reusing rows" traces trees on one row in four and repeats their colours below, since cones stretch reflections
-downwards. Outlines and floor stay at full resolution. Along a row, most reflected rays are interpolated between exact ones.
+Trees are traced on every 8th row and every second pixel first. The pixels between are filled where both sides match,
+and traced where they differ, which takes about a fifth of the rays for nearly the same picture. Along a row, most
+reflected rays are interpolated between exact ones.
 
 WinUAE was set to 25 MHz for the 68030 and 68040 but timed instructions as if at about 28 MHz, so expect roughly 12%
 less at 25 MHz. Its 68040 timing is approximate. Not yet run on a real Amiga.

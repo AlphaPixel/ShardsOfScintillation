@@ -1,4 +1,4 @@
-* trace_rays and fill_floor from forest.c by hand, for any 680x0. The C versions are the reference: both must give the same bytes.
+* trace_rays, fill_floor and fill_between from forest.c by hand, for any 680x0. The C versions are the reference: both must give the same bytes.
 * GNU as: --register-prefix-optional. vasm (mot syntax): change .globl to xdef.
 *
 * a1 ray (already stepped past)  a5 tables  a6 row
@@ -6,9 +6,9 @@
 
 RTAB = 4
 RNEAR = 8
-RTINT = 37
-RTINT2 = 39
-RFLOOR = 40
+RTINT = 35
+RTINT2 = 37
+RFLOOR = 38
 
 * Tables, with the centre of signed ones
 TSECTOR = 480+4160
@@ -236,3 +236,80 @@ some:   .rept   4
         dbra    d6,four
         movem.l (sp)+,d2-d7
         rts
+
+* a0 pixel  a1 below  a2 above  a3 end  d4 tint  d5 tint four times  d6 mask  d7 UNSET
+        .globl fill_between
+fill_between:
+        movem.l d2-d7/a2-a3,-(sp)
+        movea.l 36(sp),a0
+        movea.l 40(sp),a3
+        move.l  44(sp),d0
+        movea.l a0,a1
+        adda.l  d0,a1
+        movea.l a0,a2
+        suba.l  d0,a2
+        move.l  48(sp),d4
+        move.w  d4,d5
+        lsl.w   #8,d5
+        or.w    d4,d5
+        move.w  d5,d0
+        swap    d5
+        move.w  d0,d5
+        move.l  #0x60606060,d6
+        moveq   #-1,d7
+        bra.s   check
+long:   move.l  (a0),d0
+        cmp.l   d7,d0
+        bne.s   byte
+        move.l  (a1),d0
+        cmp.l   (a2),d0
+        bne.s   byte
+        move.l  d0,d1
+        and.l   d6,d1
+        cmp.l   d5,d1
+        bne.s   byte
+        move.l  d0,(a0)+
+        addq.l  #4,a1
+        addq.l  #4,a2
+check:  move.l  a3,d3
+        sub.l   a0,d3
+        ble.s   filled
+        moveq   #3,d0
+        cmp.l   d0,d3
+        ble.s   byte
+        move.w  a0,d1
+        and.w   d0,d1
+        beq.s   long
+byte:   cmp.b   (a0)+,d7
+        bne.s   pass
+        move.b  (a1)+,d0
+        move.b  (a2)+,d1
+        move.b  d0,d2
+        and.b   d6,d2
+        cmp.b   d4,d2
+        bne.s   after
+        cmp.b   d0,d1
+        beq.s   fill
+        move.b  d1,d2
+        sub.b   d0,d2
+        addq.b  #1,d2
+        cmpi.b  #2,d2
+        bhi.s   after
+        move.b  d0,d2
+        or.b    d1,d2
+        btst    #4,d2
+        bne.s   after
+        eor.b   d0,d1
+        andi.b  #0xe0,d1
+        bne.s   after
+fill:   move.b  d0,-1(a0)
+after:  move.w  a0,d1
+        andi.w  #3,d1
+        beq.s   check
+        cmpa.l  a3,a0
+        bcs.s   byte
+filled: movem.l (sp)+,d2-d7/a2-a3
+        rts
+pass:   addq.l  #1,a1
+        addq.l  #1,a2
+        bra.s   after

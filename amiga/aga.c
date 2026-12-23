@@ -1,6 +1,6 @@
 /* Shows the forest on an AGA Amiga: 256 colours, triple buffered. Run from the shell; needs 68020+ and Kickstart 3.0+.
-   forest      times 8 fixed views in each mode, writes forest.txt (width, rows per traced row, frames per second shown, ms to draw, ms to convert), then walks
-   forest 1-4  walks at once: 160x100 reusing rows, 160x100, 320x200 reusing rows, 320x200
+   forest      times 8 fixed views in each mode, writes forest.txt (width, frames per second shown, ms to draw, ms to convert), then walks
+   forest 1    walks at once at 160x100; forest 2 at 320x200
    Right mouse button: next mode. Left: quit. */
 #include "forest.h"
 
@@ -88,8 +88,8 @@ static void draw(u8 *p, int w, const char *s, const char *end) { /* 3x5 digits, 
     }
 }
 
-struct Mode { s16 w, h, rows; };
-static const struct Mode modes[4] = {{160, 100, 4}, {160, 100, 1}, {320, 200, 4}, {320, 200, 1}};
+struct Mode { s16 w, h; };
+static const struct Mode modes[2] = {{160, 100}, {320, 200}};
 
 int demo(const char *arg) { /* not main: gcc would place that ahead of _start */
     const struct Tables *tables = (const struct Tables *)baked;
@@ -99,7 +99,7 @@ int demo(const char *arg) { /* not main: gcc would place that ahead of _start */
     char *t = text;
     u8 *chip, *base;
     void *old;
-    int mode, shown = 0, i, chosen = arg[0] >= '1' && arg[0] <= '4';
+    int mode, shown = 0, i, chosen = arg[0] >= '1' && arg[0] <= '2';
     long f;
     u32 start, last, flipped;
     exec = *(void *volatile *)4;
@@ -123,19 +123,19 @@ int demo(const char *arg) { /* not main: gcc would place that ahead of _start */
     SHOW(1)
     CUSTOM[0x096 / 2] = 0x8380; /* bitplanes and copper on */
 
-    for (mode = 0; mode < 4 && !chosen; mode++) {
+    for (mode = 0; mode < 2 && !chosen; mode++) {
         const struct Mode *m = &modes[mode];
         u32 drawing = 0, turning = 0, begun = now();
         forget();
         for (i = 0; i < 8; i++) {
             u32 a = now();
-            render(tables, &walk[i * 32], chunky, m->w, m->h, m->rows);
+            render(tables, &walk[i * 32], chunky, m->w, m->h, 0);
             drawing += now() - a; a = now();
             (m->w == 320 ? planes320 : planes160)(chunky, (u32 *)(base + shown * 8 * PLANE), solid[shown], 10 * m->h);
             turning += now() - a;
             SHOW(m->w == 160)
         }
-        t = number(t, m->w * 10); *t++ = ' '; t = number(t, m->rows * 10); *t++ = ' ';
+        t = number(t, m->w * 10); *t++ = ' ';
         t = number(t, per_second * 80 / (now() - begun)); *t++ = ' ';
         t = number(t, drawing / 8 * 10 / (per_second / 1000)); *t++ = ' '; t = number(t, turning / 8 * 10 / (per_second / 1000)); *t++ = '\n'; /* ms per frame */
     }
@@ -149,12 +149,12 @@ int demo(const char *arg) { /* not main: gcc would place that ahead of _start */
         const struct Mode *m = &modes[mode];
         char s[8];
         u32 t0 = now();
-        render(tables, &walk[((t0 - start) >> 17) & 255], chunky, m->w, m->h, m->rows); /* round in 47 s */
+        render(tables, &walk[((t0 - start) >> 17) & 255], chunky, m->w, m->h, 0); /* round in 47 s */
         draw(chunky + 3 * m->w + 3, m->w, s, number(s, per_second * 10 / ((t0 - last) | 1)));
         last = t0;
         (m->w == 320 ? planes320 : planes160)(chunky, (u32 *)(base + shown * 8 * PLANE), solid[shown], 10 * m->h);
         SHOW(m->w == 160)
-        if (!(CUSTOM[0x016 / 2] & 0x400)) { mode = (mode + 1) & 3; forget(); while (!(CUSTOM[0x016 / 2] & 0x400)) ; }
+        if (!(CUSTOM[0x016 / 2] & 0x400)) { mode = mode ^ 1; forget(); while (!(CUSTOM[0x016 / 2] & 0x400)) ; }
     }
     CUSTOM[0x096 / 2] = 0x8020;
     load_view(old); wait_tof(); wait_tof();

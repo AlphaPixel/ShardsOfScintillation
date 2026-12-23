@@ -126,28 +126,28 @@ static int exact(F3 o, F3 d, int self, int bounce) {
     int c = exact(p, r, who, 1), tint = T.tree[who].tint;
     return c & 256 ? (c & 31) | (tint + T_TREE2 - T_TREE) << 5 : c | tint << 5;
 }
-static bool check(int w, int h, int rows) {
+static bool check(int w, int h, int all) {
     static u8 buf[MAX_W * MAX_H];
-    long off = 0, all = 0;
+    long off = 0, total = 0;
     for (int k = 0; k < 40; k++) { // all round the walk
         View v = view(k / 40.f + .01f);
-        render(&T, &v, buf, w, h, rows);
+        render(&T, &v, buf, w, h, all);
         float f = float(h * 887 >> 10), fx = v.fx / F1, fz = v.fz / F1;
         for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
             float a = (x + .5f - w / 2) / f, b = (h / 2 - y - .5f) / f;
             int c = exact({v.x / FM, v.y / FM, v.z / FM}, {fx - a * fz, b, fz + a * fx}, -1, 0), g = buf[y * w + x], worst = 0;
             for (int q = 0; q < 3; q++) worst = std::max(worst, std::abs(pal[c][q] - pal[g][q]));
-            off += worst > 24; all++;
+            off += worst > 24; total++;
         }
     }
-    std::printf("%dx%d, trees traced on 1 row in %d: %.1f%% of pixels visibly differ from floating-point brute force\n", w, h, rows, 100. * off / all);
-    return 100. * off / all < 5;
+    std::printf("%dx%d, %s: %.1f%% of pixels visibly differ from floating-point brute force\n", w, h, all ? "tracing every tree pixel" : "tracing where neighbours differ", 100. * off / total);
+    return 100. * off / total < 5;
 }
 
-static Image frame(float turn, int w, int h, int zoom, int rows) {
+static Image frame(float turn, int w, int h, int zoom, int all) {
     static u8 buf[MAX_W * MAX_H];
     View v = view(turn);
-    render(&T, &v, buf, w, h, rows);
+    render(&T, &v, buf, w, h, all);
     Image im{w * zoom, h * zoom, std::vector<uint8_t>(size_t(w) * h * zoom * zoom * 4)};
     for (int y = 0; y < im.h; y++)
         for (int x = 0; x < im.w; x++) { uint8_t* o = &im.rgba[(size_t(y) * im.w + x) * 4]; std::memcpy(o, pal[buf[y / zoom * w + x / zoom]], 3); o[3] = 255; }
@@ -161,14 +161,14 @@ int main(int argc, char** argv) { // forest OUTDIR
     if (argc != 2) { std::puts("forest OUTPUT-FOLDER"); return 2; }
     std::string out = std::string(argv[1]) + "/";
     bake();
-    bool ok = check(160, 100, 1) & check(320, 200, 1) & check(160, 100, 4) & check(320, 200, 4);
+    bool ok = check(160, 100, 1) & check(320, 200, 1) & check(160, 100, 0) & check(320, 200, 0);
 #ifdef COUNT_WORK
     tree_px = tests = hits = setups = 0;
 #endif
     for (int i = 0; i < 4; i++) {
-        ok &= write_image(out + "lo" + std::to_string(i) + ".png", frame(i / 4.f + .06f, 160, 100, 4, 1), 90);
-        ok &= write_image(out + "hi" + std::to_string(i) + ".png", frame(i / 4.f + .06f, 320, 200, 2, 1), 90);
-        ok &= write_image(out + "co" + std::to_string(i) + ".png", frame(i / 4.f + .06f, 320, 200, 2, 4), 90);
+        ok &= write_image(out + "lo" + std::to_string(i) + ".png", frame(i / 4.f + .06f, 160, 100, 4, 0), 90);
+        ok &= write_image(out + "hi" + std::to_string(i) + ".png", frame(i / 4.f + .06f, 320, 200, 2, 0), 90);
+        ok &= write_image(out + "co" + std::to_string(i) + ".png", frame(i / 4.f + .06f, 320, 200, 2, 1), 90);
     }
 #ifdef COUNT_WORK
     std::printf("320x200 + 160x100, mean of 4 views: %ld tree pixels, %.2f tests each, %.0f%% hit a tree, %.2f exact rays\n", tree_px / 4, double(tests) / tree_px, 100. * hits / tree_px, double(setups) / tree_px);

@@ -38,19 +38,20 @@ struct Row { /* what a run of tree pixels shares */
     const struct Tables *t;
     const s16 *near_;  /* this tree's lists */
     s32 step, upup;    /* bins per pixel, 20 fraction bits; rise squared */
-    s16 up, drop2, nd, y, s, x, z, top; /* drop2: twice the drop from the tip */
+    s16 up, drop2, nd, s, x, z, top; /* drop2: twice the drop from the tip */
     s16 tint, tint2;
     const u8 *floor;
     s32 bins20;        /* bins, 20 fraction bits */
     s32 edge[4];       /* exact rays 2, 4 and 8 pixels apart: how far from the sides, in bins, 20 fraction bits */
-    int span, whole;   /* log2 of the most pixels between exact rays; last row the whole cone reaches */
+    int all, span;     /* log2 of the most pixels between exact rays */
 };
 /* A reflected ray. Pairs share a register, so interpolating costs three adds */
 struct Ray { u32 xz, dir, ym; u8 *out; }; /* start x, z; level unit direction x, z; start y, rise per metre (4.12) */
 void trace_rays(const struct Row *r, const struct Ray *a, const struct Ray *end); /* in forest.s for the 68k */
+void fill_between(u8 *p, u8 *end, int sw, int tint); /* also in forest.s */
 void fill_floor(u8 *p, int n, u32 a, u32 b, u32 da, u32 db, const u8 *floor); /* 4n pixels where UNSET; also in forest.s */
 
-void render(const struct Tables *t, const struct View *v, u8 *out, int w, int h, int rows /* trace trees on one row in this many */);
+void render(const struct Tables *t, const struct View *v, u8 *out, int w, int h, int all /* trace an exact ray at every tree pixel, for reference */);
 #ifdef COUNT_WORK
 extern long tree_px, tests, hits, setups;
 #endif
