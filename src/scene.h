@@ -9,8 +9,9 @@
 #include <vector>
 
 struct Settings {
-    int depth = 5;          // reflections/refractions followed per ray
+    int depth = 3;          // reflections/refractions followed per ray
     int samples = 1;        // antialiasing: samples per pixel side, so 2 means 4 samples
+    float scale = 1.f;      // below 1, draws a smaller picture and enlarges it (GPU only, and only without antialiasing)
     float density = 1.f;    // secondary rays per sample, along each side (GPU only)
     float sharpness = .7f;  // 0: always blend neighbours, 1: retrace wherever they differ at all
     int edge_rays = 4;      // rays averaged in each pixel where neighbours disagree
@@ -313,6 +314,25 @@ inline void build() {
         std::copy_n(g.parts.begin(), n, OBJ + object_count);
         object_count += n;
     }
+
+    // What rays see on average, by their rise: from random places at canopy height
+    F.q = vec4(2, 1, 1, 1);
+    F.q2 = vec4(0, .02f, 0, top_count);
+    std::fill(std::begin(F.far), std::end(F.far), vec4(.2f, .3f, .25f, 0)); // for rays that stop while measuring
+    vec4 view[32];
+    for (int i = 0; i < 32; i++) {
+        vec3 sum(0);
+        const int n = 600;
+        for (int k = 0; k < n; k++) {
+            float up = glm::clamp((float(i) + rnd(-.5f, .5f) - 15.5f) / 16.f, -1.f, 1.f), a = rnd(0, TAU), level = std::sqrt(1 - up * up), veil = 1;
+            vec3 o(rnd(-25, 25), rnd(.5f, 3.5f), rnd(-25, 25)), d(level * std::cos(a), up, level * std::sin(a));
+            Hit h = closest(o, d, 0, veil);
+            F.eye = vec4(o, 1);
+            sum += min(finish(h, d, traced(h, o, d, F.q2.y)), vec3(1.5f));
+        }
+        view[i] = vec4(sum / float(n), 0);
+    }
+    std::copy(std::begin(view), std::end(view), F.far);
 }
 
 // Moves the Juggler's balls. Their group already has room, so the grid stays as it is.
@@ -330,8 +350,8 @@ inline void aim(vec3 eye, float yaw, float pitch, float fov_y, float w, float h)
     float t = std::tan(fov_y * .5f);
     F.eye = vec4(eye, F.eye.w);
     F.fw = vec4(fw, .05f);
-    F.rt = vec4(rt * t * w / h, 0);
-    F.up = vec4(up * t, 0);
+    F.rt = vec4(rt * t * w / h, 1);
+    F.up = vec4(up * t, 1);
 }
 
 inline void walk(float seconds, float& yaw, vec3& eye) {

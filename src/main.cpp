@@ -114,10 +114,11 @@ static int usage() {
               "  --shot FILE              render one image (.png or .webp)\n"
               "  --video FILE.webp        render an animation: --seconds S --fps N\n"
               "  --cpu                    use the CPU renderer for --shot and --video\n"
+              "  --gpu NAME               use the GPU with NAME in its name, such as RTX\n"
               "  --bench                  time several GPU quality settings\n"
               "  --selftest               check the geometry code\n"
               "  --brute                  CPU renderer without the grid, for checking it\n"
-              "  --size WxH --time SECONDS --depth N --aa N --density F --sharpness F --edge-rays N --fov DEGREES\n"
+              "  --size WxH --time SECONDS --depth N --aa N --scale F --density F --sharpness F --edge-rays N --fov DEGREES\n"
               "  --quality 0-100 (webp) --checker --no-shadows --show-traced\n"
               "  --validate --no-vsync --frames N (exit after N)");
     return 2;
@@ -125,7 +126,7 @@ static int usage() {
 
 int main(int argc, char** argv) {
     Settings s;
-    std::string shot, video, mode;
+    std::string shot, video, mode, gpu;
     int w = 1280, h = 720, max_frames = 0, fps = 30;
     float time = 6, seconds = 5, quality = 80;
     bool validate = false, vsync = true, cpu = false;
@@ -135,6 +136,7 @@ int main(int argc, char** argv) {
         if (a == "--shot") shot = val();
         else if (a == "--video") video = val();
         else if (a == "--cpu") cpu = true;
+        else if (a == "--gpu") gpu = val();
         else if (a == "--seconds") seconds = float(std::atof(val()));
         else if (a == "--fps") fps = std::atoi(val());
         else if (a == "--quality") quality = float(std::atof(val()));
@@ -144,6 +146,7 @@ int main(int argc, char** argv) {
         else if (a == "--depth") s.depth = std::atoi(val());
         else if (a == "--aa") s.samples = std::atoi(val());
         else if (a == "--density") s.density = float(std::atof(val()));
+        else if (a == "--scale") s.scale = float(std::atof(val()));
         else if (a == "--sharpness") s.sharpness = float(std::atof(val()));
         else if (a == "--edge-rays") s.edge_rays = std::atoi(val());
         else if (a == "--fov") s.fov = float(std::atof(val()));
@@ -161,6 +164,7 @@ int main(int argc, char** argv) {
     s.samples = glm::clamp(s.samples, 1, 4);
     s.edge_rays = glm::clamp(s.edge_rays, 1, 16);
     s.density = glm::clamp(s.density, .1f, 1.f);
+    s.scale = glm::clamp(s.scale, .5f, 1.f);
     s.sharpness = glm::clamp(s.sharpness, 0.f, 1.f);
     s.fov = glm::clamp(s.fov, 20.f, 120.f);
     fps = glm::clamp(fps, 1, 60);
@@ -171,9 +175,10 @@ int main(int argc, char** argv) {
 
 #ifdef SHARDS_NO_GPU
     cpu = true;
-    (void)validate; (void)vsync; (void)max_frames;
+    (void)validate; (void)vsync; (void)gpu; (void)max_frames;
     if (shot.empty() && video.empty()) return usage(); // no window in this build
 #else
+    gpu_choose(gpu);
     if (shot.empty() && video.empty() && mode.empty()) return gpu_window(s, w, h, time, validate, vsync, max_frames);
     if ((!cpu || !mode.empty()) && !gpu_open(w, h, validate)) return 1;
     if (mode == "--bench") { gpu_bench(s, w, h, time); return gpu_close(); }

@@ -42,13 +42,14 @@ const float TRUNK = .16f; // trunk radius / canopy radius
 struct Frame {
     vec4 eye;   // xyz, rays per retraced pixel
     vec4 fw;    // unit forward, near plane
-    vec4 rt;    // right * tan(half fov x)
-    vec4 up;    // up * tan(half fov y)
+    vec4 rt;    // right * tan(half fov x), internal / output width when upscaling, else 1
+    vec4 up;    // up * tan(half fov y), the same for height
     vec4 sun;   // unit direction to sun, max object height
     vec4 res;   // internal width, height, ray density, samples per output pixel side
     vec4 q;     // ray depth, sharpness, floor pattern, shadows
     vec4 q2;    // brute force, pixel cone spread, debug view, objects in the grid
     vec4 pal[64];
+    vec4 far[32]; // the average view through the forest, by a ray's rise from straight down to straight up
 };
 
 #ifdef __cplusplus
@@ -381,11 +382,18 @@ FN float fresnel(float c, float f0) {
     return f0 + (1.f - f0) * k2 * k2 * k;
 }
 
+// What a ray that is not followed any further probably sees.
+FN vec3 far_view(vec3 d) {
+    float x = clamp(d.y * 16.f + 15.5f, 0.f, 30.999f);
+    int i = int(x);
+    return mix(vec3(F.far[i]), vec3(F.far[i + 1]), x - float(i));
+}
+
 #if defined(USE_GRID) || defined(__cplusplus)
 // Everything along the ray (o,d) that needs more rays, given its first hit h: the final colour, except that a plain
 // diffuse first hit gives its sunlight (in .x) for `finish` to colour. sp = growth of the ray's footprint per metre.
 // Shadow rays are steps of the same loop, so the shader holds a single copy of `closest`. Two copies run far slower.
-// ponytail: one saved reflection branch, taken at the first glass hit; later glass reflects only sky.
+// ponytail: one saved reflection branch, taken at the first glass hit; later glass reflects only the average view.
 FN vec3 traced(Hit h, vec3 o, vec3 d, float sp) {
     vec3 col = vec3(0.f), tr = vec3(1.f);
     if (h.id == SKY) return col;
@@ -431,7 +439,7 @@ FN vec3 traced(Hit h, vec3 o, vec3 d, float sp) {
                 int k2 = shape(h.id - 2);
                 float curve = k2 == SPHERE || (k2 == TREE && h.part == P_BODY) ? 2.f * fw / radius : 0.f;
                 if (bounce >= depth) {
-                    col += tr * tint * sky(r);
+                    col += tr * tint * far_view(r);
                 } else if (m != GLASS) {
                     tr *= mix(tint, vec3(1.f), fresnel(c, 0.f));
                     o = p + n * EPS; d = r; w = fw; sp += curve;
@@ -440,7 +448,7 @@ FN vec3 traced(Hit h, vec3 o, vec3 d, float sp) {
                     float f = fresnel(c, .04f);
                     if (saved == 0) {
                         saved = 1; so = p + n * EPS; sd = r; str = tr * f; sw = fw; ssp = sp + curve; sb = bounce + 1;
-                    } else col += tr * f * sky(r);
+                    } else col += tr * f * far_view(r);
                     // straight through the solid sphere: refract, cross, refract
                     vec3 e = refract(d, n, 1.f / 1.5f);
                     float len = -2.f * dot(n, e) * radius;

@@ -1,4 +1,4 @@
-* trace_rays, fill_floor and fill_between from forest.c by hand, for any 680x0. The C versions are the reference: both must give the same bytes.
+* trace_rays, reflect, fill_floor and fill_between from forest.c by hand, for any 680x0. The C versions are the reference: both must give the same bytes.
 * GNU as: --register-prefix-optional. vasm (mot syntax): change .globl to xdef.
 *
 * a1 ray (already stepped past)  a5 tables  a6 row
@@ -6,12 +6,22 @@
 
 RTAB = 4
 RNEAR = 8
+RUPUP = 16
+RUP = 20
+RDROP2 = 22
+RND = 24
+RS = 26
+RX = 28
+RZ = 30
+RTOP = 32
 RTINT = 35
 RTINT2 = 37
 RFLOOR = 38
 
 * Tables, with the centre of signed ones
 TSECTOR = 480+4160
+TRSQ = 8672
+TREC = 13280+1024
 TSKY = 18402
 TBULGE = 18658
 
@@ -184,6 +194,101 @@ more:   cmpa.l  56(sp),a1
         movem.l (sp)+,d2-d7/a2-a6
         rts
 
+* a0 row  a1 column  a2 line down the cone  a3 tables, then the ray  d0 drop from the tip  d1 rise  d4 d.n
+        .globl reflect
+reflect:
+        movem.l d2-d7/a2-a3,-(sp)
+        movea.l 36(sp),a0
+        movea.l 40(sp),a1
+        move.w  44(sp),d0
+        andi.w  #-16,d0
+        movea.l (a0),a2
+        adda.w  d0,a2
+        movea.l RTAB(a0),a3
+        move.w  RUP(a0),d1
+        move.w  8(a2),d0
+        muls.w  d1,d0
+        swap    d0
+        asr.w   #3,d0
+        andi.w  #-2,d0
+        lea     TREC(a3),a3
+        move.w  (a3,d0.w),d0
+        muls.w  RDROP2(a0),d0
+        add.l   d0,d0
+        swap    d0
+        move.w  (a1)+,d5
+        move.w  (a1)+,d6
+        move.w  (a2)+,d2
+        move.w  (a2)+,d3
+        move.w  d5,d4
+        muls.w  d2,d4
+        move.w  d6,d7
+        muls.w  d3,d7
+        add.l   d7,d4
+        add.l   d4,d4
+        swap    d4
+        add.w   RND(a0),d4
+        ble.s   1f
+        moveq   #0,d4
+1:      muls.w  d4,d2
+        add.l   d2,d2
+        add.l   d2,d2
+        swap    d2
+        sub.w   d2,d5
+        muls.w  d4,d3
+        add.l   d3,d3
+        add.l   d3,d3
+        swap    d3
+        sub.w   d3,d6
+        muls.w  RS(a0),d4
+        lsl.l   #3,d4
+        swap    d4
+        sub.w   d4,d1
+        move.w  d1,d2
+        muls.w  d2,d2
+        neg.l   d2
+        add.l   (a1),d2
+        add.l   RUPUP(a0),d2
+        swap    d2
+        asr.w   #2,d2
+        cmpi.w  #48,d2
+        blt.s   steep
+        add.w   d2,d2
+        lea     TRSQ-TREC(a3),a3
+        move.w  (a3,d2.w),d2
+        movea.l 48(sp),a3
+        move.w  d0,d3
+        muls.w  (a2)+,d3
+        swap    d3
+        add.w   RX(a0),d3
+        move.w  d3,(a3)+
+        move.w  d0,d3
+        muls.w  (a2),d3
+        swap    d3
+        add.w   RZ(a0),d3
+        move.w  d3,(a3)+
+        muls.w  d2,d5
+        lsl.l   #5,d5
+        swap    d5
+        move.w  d5,(a3)+
+        muls.w  d2,d6
+        lsl.l   #5,d6
+        swap    d6
+        move.w  d6,(a3)+
+        move.w  RTOP(a0),d3
+        sub.w   d0,d3
+        move.w  d3,(a3)+
+        muls.w  d2,d1
+        lsl.l   #3,d1
+        swap    d1
+        move.w  d1,(a3)
+        moveq   #1,d0
+        movem.l (sp)+,d2-d7/a2-a3
+        rts
+steep:  moveq   #0,d0
+        movem.l (sp)+,d2-d7/a2-a3
+        rts
+
 * a0 pixel  a1 texture  d0 row texel.fraction and column fraction  d1 column texel and more row fraction
 * d2, d3 their steps  d4 texel address  d6 longs left  d7 UNSET. Only addx touches the X flag in the loops.
         .globl fill_floor
@@ -206,7 +311,7 @@ fill_floor:
         move.w  50(sp),d3
         swap    d3
         movea.l 52(sp),a1
-        moveq   #-1,d7
+        moveq   #0,d7
         subq.w  #1,d6
         move.l  d2,d4
         clr.w   d4
@@ -256,7 +361,7 @@ fill_between:
         swap    d5
         move.w  d0,d5
         move.l  #0x60606060,d6
-        moveq   #-1,d7
+        moveq   #0,d7
         bra.s   check
 long:   move.l  (a0),d0
         cmp.l   d7,d0

@@ -1,10 +1,11 @@
 /* Shows the forest on an AGA Amiga: 256 colours, triple buffered. Run from the shell; needs 68020+ and Kickstart 3.0+.
-   forest      times 8 fixed views in each mode, writes forest.txt (width, frames per second shown, ms to draw, ms to convert), then walks
-   forest 1    walks at once at 160x100; forest 2 at 320x200
-   Right mouse button: next mode. Left: quit. */
+   forest      times 8 fixed views at each size, writes forest.txt (width, frames per second shown, ms to draw, ms to convert), then walks
+   forest 1    walks at once at 160x100; forest 2 at 256x160; forest 3 at 320x200
+   forest 4    picks the largest of these that holds 6 frames a second; forest 4 9 holds 9, and so on
+   Right mouse button: next of the four. Left: quit. */
 #include "forest.h"
 
-extern const u8 baked[]; /* tables.bin: struct Tables, 256 views round the walk, the palette */
+extern const u8 baked[]; /* tables.bin: struct Tables, 256 views round the walk, the palette, the sky's colour on each line */
 typedef volatile u16 REG;
 #define CUSTOM ((REG *)0xdff000)
 #define CIA(a) (*(volatile u8 *)(a))
@@ -39,7 +40,8 @@ static void close_timer(void) { register void *q asm("a1") = request; register v
 static u32 now(void) { u32 v[2]; register u32 *p asm("a0") = v; register long f asm("d0"); register void *b asm("a6") = *(void **)(request + 20);
     asm volatile("jsr -60(%%a6)" : "=r"(f), "+r"(p) : "r"(b) : "d1", "a1", "cc", "memory"); per_second = f; return v[1]; }
 
-enum { PLANE = 40 * MAX_H, LIST = 5120, TOP = 0x48 };
+#define BLOCKS(m) ((m)->w == 160 ? 10 * (m)->h : (m)->w / 32 * (m)->h) /* of 32 screen pixels */
+enum { PLANE = 40 * MAX_H, LIST = 7168, LISTS = 9, TOP = 0x48 };
 static u8 chunky[MAX_W * MAX_H] __attribute__((aligned(4))), solid[3][MAX_W * MAX_H / 32];
 static void forget(void) { int i; for (i = 0; i < MAX_W * MAX_H / 32; i++) solid[0][i] = solid[1][i] = solid[2][i] = 255; }
 
@@ -47,13 +49,17 @@ static void forget(void) { int i; for (i = 0; i < MAX_W * MAX_H / 32; i++) solid
 void planes320(const u8 *from, u32 *out, u8 *solid, int blocks);
 void planes160(const u8 *from, u32 *out, u8 *solid, int blocks); /* each pixel twice; the copper repeats the lines */
 
+struct Mode { s16 w, h; };
+static const struct Mode modes[3] = {{160, 100}, {256, 160}, {320, 200}};
+
 /* Everything the display needs each frame, palette included, as a copper list */
-static void copper(u16 *c, const u8 *planes, const u8 *pal, int half) {
-    int bank, low, i;
+static void copper(u16 *c, const u8 *planes, const u8 *pal, const u8 *sky, const struct Mode *m) {
+    int bank, low, i, half = m->w == 160, small = m->w == 256, lines = small ? 160 : 200, top = TOP + (200 - lines) / 2, side = small ? 32 : 0;
 #define MOVE(reg, val) (*c++ = (reg), *c++ = (val))
     MOVE(0x1fc, 3);                          /* fetch 64 bits at a time */
-    MOVE(0x100, 0x0211); MOVE(0x102, 0); MOVE(0x104, 0); MOVE(0x10c, 0x0011); /* 8 planes */
-    MOVE(0x08e, TOP << 8 | 0x81); MOVE(0x090, ((TOP + 200) & 255) << 8 | 0xc1); MOVE(0x092, 0x38); MOVE(0x094, 0xa0); /* 5 blocks of 64 pixels */
+    MOVE(0x100, 0x0211); MOVE(0x102, small ? 0x8800 : 0); /* 32 pixels right */ MOVE(0x104, 0); MOVE(0x10c, 0x0011); /* 8 planes */
+    MOVE(0x08e, top << 8 | (0x81 + side)); MOVE(0x090, ((top + lines) & 255) << 8 | (0xc1 - side));
+    MOVE(0x092, 0x38); MOVE(0x094, small ? 0x80 : 0xa0); /* 5 blocks of 64 pixels, or 4 */
     MOVE(0x108, half ? -40 : 0); MOVE(0x10a, half ? -40 : 0);
     for (i = 0; i < 8; i++) { u32 a = (u32)planes + i * PLANE; MOVE(0x0e0 + 4 * i, a >> 16); MOVE(0x0e2 + 4 * i, a); }
     for (bank = 0; bank < 8; bank++)
@@ -65,10 +71,15 @@ static void copper(u16 *c, const u8 *planes, const u8 *pal, int half) {
             }
         }
     MOVE(0x106, 0x0c20); /* 0x20: black border */
-    if (half) for (i = 0; i < 200; i++) { /* repeat a line, then step on */
-        if (TOP + i == 256) { *c++ = 0xffdf; *c++ = 0xfffe; }
-        *c++ = ((TOP + i) & 255) << 8 | 0x07; *c++ = 0xfffe;
-        MOVE(0x108, i & 1 ? 0 : -40); MOVE(0x10a, i & 1 ? 0 : -40);
+    for (i = 0; i < (half ? lines : lines / 2); i++) {
+        if (top + i == 256) { *c++ = 0xffdf; *c++ = 0xfffe; }
+        *c++ = ((top + i) & 255) << 8 | 0x07; *c++ = 0xfffe;
+        if (half) { MOVE(0x108, i & 1 ? 0 : -40); MOVE(0x10a, i & 1 ? 0 : -40); } /* repeat a line, then step on */
+        if (i < lines / 2) { /* the sky is all colour 0, so give it this line's shade */
+            const u8 *p = sky + 3 * i;
+            MOVE(0x106, 0x0c20); MOVE(0x180, (p[0] >> 4) << 8 | (p[1] >> 4) << 4 | p[2] >> 4);
+            MOVE(0x106, 0x0e20); MOVE(0x180, (p[0] & 15) << 8 | (p[1] & 15) << 4 | (p[2] & 15));
+        }
     }
     *c++ = 0xffff; *c++ = 0xfffe;
 }
@@ -88,42 +99,40 @@ static void draw(u8 *p, int w, const char *s, const char *end) { /* 3x5 digits, 
     }
 }
 
-struct Mode { s16 w, h; };
-static const struct Mode modes[2] = {{160, 100}, {320, 200}};
-
 int demo(const char *arg) { /* not main: gcc would place that ahead of _start */
     const struct Tables *tables = (const struct Tables *)baked;
     const struct View *walk = (const struct View *)(baked + sizeof *tables);
-    const u8 *pal = (const u8 *)(walk + 256);
+    const u8 *pal = (const u8 *)(walk + 256), *sky = pal + 768;
     static char text[600];
     char *t = text;
     u8 *chip, *base;
     void *old;
-    int mode, shown = 0, i, chosen = arg[0] >= '1' && arg[0] <= '2';
+    int mode, shown = 0, i, chosen = arg[0] >= '1' && arg[0] <= '4', automatic = arg[0] == '4', slow = 0, fast = 0;
     long f;
-    u32 start, last, flipped;
+    u32 start, last, flipped, target = 0;
     exec = *(void *volatile *)4;
     if (!(gfx = open_library("graphics.library"))) return 20;
     if (!(dos = open_library("dos.library"))) { close_library(gfx); return 20; }
     if ((CUSTOM[0x07c / 2] & 0xff) != 0xf8 || !open_timer()) { close_library(dos); close_library(gfx); return 10; } /* needs AGA */
-    chip = alloc_chip(3 * 8 * PLANE + 6 * LIST + 8);
+    chip = alloc_chip(3 * 8 * PLANE + LISTS * LIST + 8);
     if (!chip) { close_timer(); close_library(dos); close_library(gfx); return 20; }
     base = (u8 *)(((u32)chip + 7) & ~7);
-    for (i = 0; i < 6; i++) copper((u16 *)(base + 24 * PLANE + i * LIST), base + i % 3 * 8 * PLANE, pal, i < 3);
-
+    for (i = 0; i < LISTS; i++) copper((u16 *)(base + 24 * PLANE + i * LIST), base + i % 3 * 8 * PLANE, pal, i / 3 == 1 ? sky + 300 : sky, &modes[i / 3]);
+    if (automatic) for (i = 1; arg[i] == ' ' || (arg[i] >= '0' && arg[i] <= '9'); i++) if (arg[i] != ' ') target = target * 10 + arg[i] - '0';
+    if (!target || target > 50) target = 6;
 
     old = *(void **)((u8 *)gfx + 34); /* the view now showing */
     load_view(0); wait_tof(); wait_tof();
     CUSTOM[0x096 / 2] = 0x0020; /* sprites off */
     /* A new list takes over at the next refresh. The buffer after next is free by then, unless frames come faster than that */
-#define SHOW(half) { while (now() - flipped < per_second / 45) ; flipped = now(); \
-    *(volatile u32 *)0xdff080 = (u32)(base + 24 * PLANE + ((half) ? 0 : 3 * LIST) + shown * LIST); shown = (shown + 1) % 3; }
+#define SHOW(mode) { while (now() - flipped < per_second / 45) ; flipped = now(); \
+    *(volatile u32 *)0xdff080 = (u32)(base + 24 * PLANE + ((mode) * 3 + shown) * LIST); shown = (shown + 1) % 3; }
 
     flipped = now();
-    SHOW(1)
+    SHOW(0)
     CUSTOM[0x096 / 2] = 0x8380; /* bitplanes and copper on */
 
-    for (mode = 0; mode < 2 && !chosen; mode++) {
+    for (mode = 0; mode < 3 && !chosen; mode++) {
         const struct Mode *m = &modes[mode];
         u32 drawing = 0, turning = 0, begun = now();
         forget();
@@ -131,9 +140,9 @@ int demo(const char *arg) { /* not main: gcc would place that ahead of _start */
             u32 a = now();
             render(tables, &walk[i * 32], chunky, m->w, m->h, 0);
             drawing += now() - a; a = now();
-            (m->w == 320 ? planes320 : planes160)(chunky, (u32 *)(base + shown * 8 * PLANE), solid[shown], 10 * m->h);
+            (m->w == 160 ? planes160 : planes320)(chunky, (u32 *)(base + shown * 8 * PLANE), solid[shown], BLOCKS(m));
             turning += now() - a;
-            SHOW(m->w == 160)
+            SHOW(mode)
         }
         t = number(t, m->w * 10); *t++ = ' ';
         t = number(t, per_second * 80 / (now() - begun)); *t++ = ' ';
@@ -143,7 +152,7 @@ int demo(const char *arg) { /* not main: gcc would place that ahead of _start */
     if (f) { dos_write(f, text, t - text); dos_close(f); }
 
     forget();
-    mode = chosen ? arg[0] - '1' : 0;
+    mode = chosen && !automatic ? arg[0] - '1' : 0;
     start = last = now();
     while (CIA(0xbfe001) & 0x40) {
         const struct Mode *m = &modes[mode];
@@ -152,14 +161,24 @@ int demo(const char *arg) { /* not main: gcc would place that ahead of _start */
         render(tables, &walk[((t0 - start) >> 17) & 255], chunky, m->w, m->h, 0); /* round in 47 s */
         draw(chunky + 3 * m->w + 3, m->w, s, number(s, per_second * 10 / ((t0 - last) | 1)));
         last = t0;
-        (m->w == 320 ? planes320 : planes160)(chunky, (u32 *)(base + shown * 8 * PLANE), solid[shown], 10 * m->h);
-        SHOW(m->w == 160)
-        if (!(CUSTOM[0x016 / 2] & 0x400)) { mode = mode ^ 1; forget(); while (!(CUSTOM[0x016 / 2] & 0x400)) ; }
+        (m->w == 160 ? planes160 : planes320)(chunky, (u32 *)(base + shown * 8 * PLANE), solid[shown], BLOCKS(m));
+        if (automatic) { /* the next size up takes about 1.8 or 1.5 times as long. Four frames must agree before a change */
+            u32 took = (now() - t0) * target, up = mode ? took + took / 2 : took / 5 * 9;
+            slow = took > per_second && mode ? slow + 1 : 0;
+            fast = up < per_second / 10 * 9 && mode < 2 ? fast + 1 : 0;
+        }
+        SHOW(mode)
+        if (slow == 4 || fast == 4) { mode += slow == 4 ? -1 : 1; slow = fast = 0; forget(); }
+        if (!(CUSTOM[0x016 / 2] & 0x400)) { /* 1, 2, 3, automatic */
+            if (automatic) { automatic = 0; mode = 0; } else if (mode == 2) automatic = 1; else mode++;
+            slow = fast = 0; forget();
+            while (!(CUSTOM[0x016 / 2] & 0x400)) ;
+        }
     }
     CUSTOM[0x096 / 2] = 0x8020;
     load_view(old); wait_tof(); wait_tof();
     *(volatile u32 *)0xdff080 = *(u32 *)((u8 *)gfx + 38); /* the system's copper list */
-    free_mem(chip, 3 * 8 * PLANE + 6 * LIST + 8);
+    free_mem(chip, 3 * 8 * PLANE + LISTS * LIST + 8);
     close_timer(); close_library(dos); close_library(gfx);
     return 0;
 }

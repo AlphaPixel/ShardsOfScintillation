@@ -12,7 +12,7 @@ extern "C" {
 static constexpr float FM = M, F1 = ONE;
 static Tables T;
 static float px[TREES], pz[TREES], pr[TREES], ph[TREES], pl[TREES];
-static uint8_t pal[256][3];
+static uint8_t pal[256][3], sky_lines[180][3]; // the sky's colour on each screen line: 100 for the 200-line modes, then 80 for 160 lines
 
 static void walk(float a, float& x, float& z) { float r = 4.6f + 1.1f * std::sin(3 * a); x = r * std::cos(a); z = r * std::sin(a); }
 static View view(float turn) { // 0..1 round the walk
@@ -56,6 +56,22 @@ static void bake() {
     for (int i = 0; i < SKY_STEPS; i++) { float m = (i + .5f) / 64; T.sky[i] = u8(std::min(15.f, 16 * std::pow(m / std::sqrt(1 + m * m), .55f))); }
     for (int z = 0; z < 64; z++)
         for (int x = 0; x < 64; x++) T.sector[z * 64 + x] = s16(2 * (NEAR + 1) * (int((std::atan2(z - 31.5f, x - 31.5f) / turn + 1) * float(SECTORS)) % SECTORS));
+    const int tints[] = {T_GOLD, T_RED, T_BLUE};
+    for (int i = 0; i < TREES; i++) { // a spiral of chrome balls, just touching the canopy
+        float a = rnd(0, turn), k = pr[i] / (ph[i] - pl[i]), l = std::sqrt(1 + k * k);
+        for (int j = 0; j < ORNAMENTS; j++, a += 2.4f) {
+            float r = rnd(.08f, .12f), y = pl[i] + .25f + (ph[i] - pl[i] - 1.f) * (float(j) + .5f) / float(ORNAMENTS), d = k * (ph[i] - y) + r / l;
+            T.ornament[i][j] = {s16((px[i] + d * std::cos(a)) * FM), s16((pz[i] + d * std::sin(a)) * FM), s16((y + r * k / l) * FM), s16(r * FM),
+                                s16(std::cos(a) * (F1 - 1)), s16(std::sin(a) * (F1 - 1)), s16(tints[(i + j) % 3] << 5)};
+        }
+    }
+    for (int i = 0; i < 256; i++) {
+        float x = (float(i % 16) - 7.5f) / 8, y = (7.5f - float(i / 16)) / 8, z = std::sqrt(std::max(0.f, 1 - x * x - y * y));
+        float right = 2 * z * x, up = 2 * z * y, ahead = 1 - 2 * z * z, level = std::max(std::hypot(right, ahead), 1e-3f);
+        if (up >= 0) T.ball[i] = {0, 0, s16(T.sky[int(std::min(255.f, up / level * 64))])};
+        else if (level > -up * 1.5f) T.ball[i] = {0, 0, HAZE};
+        else T.ball[i] = {s16(right / -up * 4096), s16(ahead / -up * 4096), -1};
+    }
     int longest = 0; double total = 0;
     for (int i = 0; i < TREES; i++)
         for (int s = 0; s < SECTORS; s++) {
@@ -86,9 +102,16 @@ static void bake() {
     const float bark[3] = {.30f, .18f, .09f};
     for (int c = 0; c < 3; c++) { base[TRUNK][c] = bark[c]; base[TRUNK_DARK][c] = .7f * bark[c]; }
     const float g[2][3] = {{.14f, .52f, .24f}, {.10f, .60f, .20f}};
+    const float metal[3][3] = {{1.f, .72f, .22f}, {.15f, .32f, .98f}, {.95f, .10f, .08f}};
     float tint[8][3];
-    for (int i = 0; i < 8; i++) for (int c = 0; c < 3; c++) tint[i][c] = i == 1 || i == 2 ? g[i - 1][c] : i == 5 || i == 6 ? g[i - 5][c] * .55f : 1;
+    for (int i = 0; i < 8; i++) for (int c = 0; c < 3; c++) tint[i][c] = i == T_GOLD || i == T_BLUE || i == T_RED ? metal[i == T_GOLD ? 0 : i == T_BLUE ? 1 : 2][c] : i == 1 || i == 2 ? g[i - 1][c] : i == 5 || i == 6 ? g[i - 5][c] * .55f : 1;
     for (int i = 0; i < 256; i++) for (int c = 0; c < 3; c++) pal[i][c] = uint8_t(255 * std::pow(std::min(1.f, base[i & 31][c] * tint[i >> 5][c]), 1 / 2.2f) + .5f);
+    for (int i = 0; i < 180; i++) { // the same gradient as base 0 to 15, without the steps
+        int h = i < 100 ? 200 : 160;
+        float m = (float(h / 2 - (i < 100 ? i : i - 100)) - .5f) / float(h * 887 >> 10), k = std::pow(m / std::sqrt(1 + m * m), .55f);
+        const float lo[] = {.78f, .87f, 1.f}, hi[] = {.08f, .22f, .68f};
+        for (int c = 0; c < 3; c++) sky_lines[i][c] = uint8_t(255 * std::pow(lo[c] + (hi[c] - lo[c]) * k, 1 / 2.2f) + .5f);
+    }
 }
 
 // The same picture by brute force in floating point, to check the integer version against.
@@ -114,7 +137,7 @@ static int exact(F3 o, F3 d, int self, int bounce) {
     for (int i = 0; i < TREES; i++) if (i != self && cone(i, o, d, t, n, bark)) who = i;
     float h = std::hypot(d.x, d.z);
     if (who < 0 || (d.y < 0 && o.y / -d.y < t)) {
-        if (d.y >= 0) return T.sky[std::min(255, int(d.y / h * 64))];
+        if (d.y >= 0) return !bounce ? int(SKY0) : T.sky[std::min(255, int(d.y / h * 64))];
         float u = o.y / -d.y;
         if (bounce == 2 || u * (bounce ? h : 1) >= (bounce ? 8 : 15)) return HAZE;
         return T.floor[(int(std::floor((o.z + u * d.z) * 8)) & 255) * 256 + (int(std::floor((o.x + u * d.x) * 8)) & 255)];
@@ -135,7 +158,8 @@ static bool check(int w, int h, int all) {
         float f = float(h * 887 >> 10), fx = v.fx / F1, fz = v.fz / F1;
         for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
             float a = (x + .5f - w / 2) / f, b = (h / 2 - y - .5f) / f;
-            int c = exact({v.x / FM, v.y / FM, v.z / FM}, {fx - a * fz, b, fz + a * fx}, -1, 0), g = buf[y * w + x], worst = 0;
+            int c = exact({v.x / FM, v.y / FM, v.z / FM}, {fx - a * fz, b, fz + a * fx}, -1, 0), g = buf[y * w + x], worst = 0, tint = g >> 5;
+            if (tint == T_GOLD || tint == T_BLUE || tint == T_RED) continue; // ornaments are left out of the exact picture
             for (int q = 0; q < 3; q++) worst = std::max(worst, std::abs(pal[c][q] - pal[g][q]));
             off += worst > 24; total++;
         }
@@ -150,18 +174,23 @@ static Image frame(float turn, int w, int h, int zoom, int all) {
     render(&T, &v, buf, w, h, all);
     Image im{w * zoom, h * zoom, std::vector<uint8_t>(size_t(w) * h * zoom * zoom * 4)};
     for (int y = 0; y < im.h; y++)
-        for (int x = 0; x < im.w; x++) { uint8_t* o = &im.rgba[(size_t(y) * im.w + x) * 4]; std::memcpy(o, pal[buf[y / zoom * w + x / zoom]], 3); o[3] = 255; }
+        for (int x = 0; x < im.w; x++) {
+            uint8_t *o = &im.rgba[(size_t(y) * im.w + x) * 4], c = buf[y / zoom * w + x / zoom];
+            int lines = h == 160 ? 160 : 200, line = y * lines / im.h;
+            std::memcpy(o, c == SKY0 ? sky_lines[h == 160 ? line + 100 : line] : pal[c], 3); o[3] = 255;
+        }
     return im;
 }
 
-static_assert(offsetof(Tables, sector) == 480 && offsetof(Tables, sky) == 18402 &&
+static_assert(offsetof(Tables, sector) == 480 && offsetof(Tables, rsq) == 8672 && offsetof(Tables, rec) == 13280 && offsetof(Tables, sky) == 18402 &&
               offsetof(Tables, bulge) == 18658, "forest.s holds these offsets");
+static_assert(offsetof(Column, dd) == 4 && sizeof(Bin) == 16 && offsetof(Bin, kb) == 8);
 
 int main(int argc, char** argv) { // forest OUTDIR
     if (argc != 2) { std::puts("forest OUTPUT-FOLDER"); return 2; }
     std::string out = std::string(argv[1]) + "/";
     bake();
-    bool ok = check(160, 100, 1) & check(320, 200, 1) & check(160, 100, 0) & check(320, 200, 0);
+    bool ok = check(160, 100, 1) & check(320, 200, 1) & check(160, 100, 0) & check(256, 160, 0) & check(320, 200, 0);
 #ifdef COUNT_WORK
     tree_px = tests = hits = setups = 0;
 #endif
@@ -173,13 +202,14 @@ int main(int argc, char** argv) { // forest OUTDIR
 #ifdef COUNT_WORK
     std::printf("320x200 + 160x100, mean of 4 views: %ld tree pixels, %.2f tests each, %.0f%% hit a tree, %.2f exact rays\n", tree_px / 4, double(tests) / tree_px, 100. * hits / tree_px, double(setups) / tree_px);
 #endif
-    // s16 fields swapped, bytes as they are; then 256 views round the walk, and the palette
+    // s16 fields swapped, bytes as they are; then 256 views round the walk, the palette, and the sky's lines
     std::vector<uint8_t> raw(reinterpret_cast<uint8_t*>(&T), reinterpret_cast<uint8_t*>(&T + 1));
     auto swap = [&](size_t from, size_t to) { for (size_t i = from; i < to; i += 2) std::swap(raw[i], raw[i + 1]); };
     swap(0, offsetof(Tables, sky)); swap(offsetof(Tables, near_), offsetof(Tables, floor));
     for (int i = 0; i < TREES; i++) { uint8_t* r = &raw[i * sizeof(Tree) + offsetof(Tree, r14)]; std::swap(r[0], r[2]); std::swap(r[1], r[3]); }
     for (int i = 0; i < 256; i++) { View v = view(i / 256.f + .06f); size_t at = raw.size(); raw.resize(at + sizeof v); std::memcpy(&raw[at], &v, sizeof v); swap(at, raw.size()); }
     raw.insert(raw.end(), &pal[0][0], &pal[0][0] + sizeof pal);
+    raw.insert(raw.end(), &sky_lines[0][0], &sky_lines[0][0] + sizeof sky_lines);
     FILE* f = std::fopen((out + "tables.bin").c_str(), "wb");
     ok &= f && std::fwrite(raw.data(), 1, raw.size(), f) == raw.size() && std::fclose(f) == 0;
     return ok ? 0 : 1;

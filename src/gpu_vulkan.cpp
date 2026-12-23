@@ -277,7 +277,12 @@ bool init(SDL_Window* window, int w, int h, bool validate, bool vsync) {
     vkb::PhysicalDeviceSelector sel(inst);
     sel.set_minimum_version(1, 3).set_required_features_13(f13);
     if (win) sel.set_surface(surface);
-    auto p = sel.select();
+    auto found = sel.select_devices();
+    if (found && !wanted.empty()) {
+        std::erase_if(found.value(), [](auto& g) { return g.name.find(wanted) == std::string::npos; });
+        if (found.value().empty()) { std::fprintf(stderr, "No suitable GPU has \"%s\" in its name\n", wanted.c_str()); return false; }
+    }
+    auto p = found ? vkb::Result<vkb::PhysicalDevice>(found.value()[0]) : vkb::Result<vkb::PhysicalDevice>(found.full_error());
     if (!p) { std::fprintf(stderr, "No suitable GPU: %s\n", p.error().message().c_str()); return false; }
     const auto& lim = p.value().properties.limits;
     if (lim.maxUniformBufferRange < 65536) { std::fprintf(stderr, "GPU lacks 64 KB uniform blocks\n"); return false; }

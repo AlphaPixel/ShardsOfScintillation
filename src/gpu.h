@@ -1,6 +1,7 @@
 // API-neutral GPU layer. One backend is linked in, chosen by SHARDS_GPU in CMake.
 // Only features shared by Vulkan, SDL3 GPU, OpenGL and Metal: no compute, no storage images.
 #pragma once
+#include <string>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
@@ -30,6 +31,7 @@ struct Pass {
 };
 
 bool init(SDL_Window* window, int w, int h, bool validate, bool vsync); // window == nullptr: headless
+inline std::string wanted; // set before init: use the GPU with this in its name
 void shutdown();
 Tex texture(int w, int h, Fmt fmt, const void* pixels = nullptr);
 void release(Tex);

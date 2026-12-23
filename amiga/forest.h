@@ -9,14 +9,17 @@ enum {
     M = 2048,          /* one metre. The world wraps every 32 m, which is 16 bits */
     ONE = 16384,       /* 1.0 in directions (2.14) */
     ANG = 1024, MAX_W = 320, MAX_H = 200, BINS = 128,
-    RSQ = 2304, REC = 1024, SKY_STEPS = 256
+    ORNAMENTS = 6, /* per tree */ RSQ = 2304, REC = 1024, SKY_STEPS = 256
 };
 /* Colour = tint * 32 + base. 8 tints of 32 base colours make the 256-colour palette. */
-enum { SKY0 = 0, SKY_N = 16, FLOOR0 = 16 /* white, pink, red, then the same in shadow */, HAZE = 22, TRUNK = 23, TRUNK_DARK = 24, UNSET = 255 };
-enum { T_PLAIN = 0, T_TREE = 1 /* 2 greens */, T_TREE2 = 5 /* a tree seen in a tree, 2 greens: 4 more, so two bits tell trees apart */ };
+enum { SKY0 = 0 /* untinted: all of the sky seen directly. The display changes this colour on every line */, SKY_N = 16, FLOOR0 = 16 /* white, pink, red, then the same in shadow */, HAZE = 22, TRUNK = 23, TRUNK_DARK = 24, UNSET = SKY0 /* so the sky needs no filling */ };
+enum { T_PLAIN = 0, T_TREE = 1 /* 2 greens */, T_TREE2 = 5 /* a tree seen in a tree, 2 greens: 4 more, so two bits tell trees apart */,
+       T_GOLD = 3, T_BLUE = 4, T_RED = 7 /* ornaments */ };
 
 /* forest.s knows these layouts: change both together */
 struct Tree { s16 x, z; s32 r14; s16 top, low, k, s, c, trunk, r, tint; }; /* k: slope; c, s: normal's level and upward parts; r14 = r << 14 */
+struct Ornament { s16 x, z, y, r, ux, uz, tint; };   /* ux, uz: which side of the tree it hangs on */
+struct Ball { s16 right, ahead, colour; };           /* what a chrome ball shows: a colour, or if that is -1 the floor this far off per metre of height (4.12) */
 struct Tables {
     struct Tree tree[TREES];
     s16 sector[64 * 64];        /* byte offset of the sector's list, from direction x, z, in 1/16 steps; rounding can push them just past 1 */
@@ -27,6 +30,8 @@ struct Tables {
     u8 sky[SKY_STEPS];          /* from the ray's rise per metre, 0..4 */
     u8 bulge[66];               /* cos(asin(i/64)) * 128 */
     s16 near_[TREES][SECTORS][NEAR + 1]; /* byte offsets of trees a reflected ray can meet, nearest first, -1 ends */
+    struct Ornament ornament[TREES][ORNAMENTS];
+    struct Ball ball[256];      /* 16 x 16 over the ball's face, seen straight on */
     u8 floor[65536];            /* 256x256 texels of 1/8 m, sun shadows included */
 };
 struct View { s16 x, y, z, fx, fz; }; /* eye, and the level unit vector ahead */
@@ -48,6 +53,7 @@ struct Row { /* what a run of tree pixels shares */
 /* A reflected ray. Pairs share a register, so interpolating costs three adds */
 struct Ray { u32 xz, dir, ym; u8 *out; }; /* start x, z; level unit direction x, z; start y, rise per metre (4.12) */
 void trace_rays(const struct Row *r, const struct Ray *a, const struct Ray *end); /* in forest.s for the 68k */
+int reflect(const struct Row *r, const struct Column *c, s32 at, struct Ray *o); /* also in forest.s */
 void fill_between(u8 *p, u8 *end, int sw, int tint); /* also in forest.s */
 void fill_floor(u8 *p, int n, u32 a, u32 b, u32 da, u32 db, const u8 *floor); /* 4n pixels where UNSET; also in forest.s */
 

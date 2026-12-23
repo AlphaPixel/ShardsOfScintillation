@@ -44,7 +44,8 @@ struct Renderer {
 
     // Expects F's camera to be set. Call between begin_frame and end_frame.
     void draw(const Settings& s, int out_w, int out_h) {
-        int nw = out_w * s.samples, nh = out_h * s.samples;
+        const float scale = s.samples > 1 ? 1.f : s.scale;
+        int nw = scale < 1 ? int(std::ceil(float(out_w) * scale)) : out_w * s.samples, nh = scale < 1 ? int(std::ceil(float(out_h) * scale)) : out_h * s.samples;
         if (nw != w || nh != h) {
             for (gpu::Tex t : {id, depth, ray, img}) gpu::release(t);
             w = nw; h = nh;
@@ -53,8 +54,9 @@ struct Renderer {
             ray = gpu::texture(w, h, gpu::Fmt::RGBA16F);
             img = gpu::texture(w, h, gpu::Fmt::RGBA16F);
         }
-        F.res = vec4(w, h, s.density, s.samples);
-        scene::configure(s, out_w, out_h);
+        scene::configure(s, w / s.samples, h / s.samples);
+        F.rt.w = scale < 1 ? float(w) / float(out_w) : 1.f;
+        F.up.w = scale < 1 ? float(h) / float(out_h) : 1.f;
         gpu::Slice u0 = gpu::uniform(shared::OBJ, sizeof shared::OBJ), u1 = gpu::uniform(&F, sizeof F);
         gpu::pass({id, depth, w, h, gbuf, {u0, u1}, {}, 5 * 8 * 6, shared::object_count});
         const bool sparse = s.density < 1.f || (s.edge_rays > 1 && s.sharpness > 0.f);
@@ -67,23 +69,30 @@ struct Renderer {
     }
 };
 
-// Holds a GPU time budget by lowering edge rays, then ray density, then sharpness, then antialiasing. Raises them again
-// when there is room; each failed attempt to restore antialiasing doubles the wait before the next.
+// Holds a GPU time budget by lowering edge rays and ray depth, then ray density, then sharpness. If that is not enough it
+// takes a step down: less antialiasing, and once that is gone a smaller drawn size, which comes before lower density.
+// Steps are visible, so going back up waits for lasting room, and twice as long after each step down.
 struct Governor {
+    static constexpr int SIZES = 2; // drawn size steps, of 1/6
     float quality = 1.f;
-    int cut = 0, low = 0, high = 0, wait = 120;
+    int cut = 0, low = 0, high = 0, wait = 120, steps = 0;
     void update(float ms, float budget, int samples) {
         if (ms <= 0) return;
         const float floor = .08f;
+        const int most = samples - 1 + SIZES;
         quality = glm::clamp(quality * glm::clamp(std::pow(budget / ms, .3f), .9f, 1.04f), floor, 1.f);
-        cut = glm::min(cut, samples - 1);
-        low = quality <= floor && ms > budget ? low + 1 : 0;
+        cut = glm::min(cut, most);
+        const bool sizing = cut >= samples - 1 && cut < most;
+        low = sizing ? (quality < .6f ? low + 1 : 0) : (quality <= floor && ms > budget ? low + 1 : 0);
         high = quality >= 1.f ? high + 1 : 0;
-        if (low > 20 && cut < samples - 1) { cut++; low = 0; quality = .5f; wait = glm::min(wait * 2, 7200); }
-        if (high > wait && cut > 0) { cut--; high = 0; quality = .25f; }
+        if (low > 20 && cut < most) { cut++; steps++; low = 0; quality = sizing ? .75f : .5f; wait = glm::min(wait * 2, 7200); }
+        if (high > wait && cut > 0) { cut--; steps++; high = 0; quality = cut >= samples - 1 ? .7f : .25f; }
     }
     void apply(Settings& s) const {
-        s.samples = glm::max(s.samples - cut, 1);
+        const int fewer = glm::min(cut, s.samples - 1);
+        s.samples -= fewer;
+        s.scale = glm::min(s.scale, 1.f - float(cut - fewer) / 6.f);
+        s.depth = glm::min(s.depth, quality < .35f ? 1 : quality < .9f ? 2 : s.depth);
         s.edge_rays = 1 + int(float(s.edge_rays - 1) * glm::clamp(quality * 2.5f - 1.5f, 0.f, 1.f) + .5f);
         s.density *= glm::clamp(quality / .6f, .25f, 1.f); // edge rays are gone by .6
         if (s.density > .97f) s.density = 1.f;
@@ -125,6 +134,8 @@ static Image render_still(Renderer& r, const Settings& s, float t, int frames, s
 }
 
 static std::unique_ptr<Renderer> offscreen;
+
+void gpu_choose(const std::string& name) { gpu::wanted = name; }
 
 bool gpu_open(int w, int h, bool validate) {
     if (!gpu::init(nullptr, w, h, validate, false)) return false;
@@ -244,9 +255,10 @@ int gpu_window(Settings s, int w, int h, float time, bool validate, bool vsync, 
                 ImGui::Begin("Shards", nullptr, ImGuiWindowFlags_AlwaysAutoResize);
                 ImGui::Text("%s  %dx%d", gpu::device_name(), fw, fh);
                 ImGui::Text("GPU %.1f ms   %.0f fps", total_ms(), ImGui::GetIO().Framerate);
-                ImGui::Text("in use: density %.2f, sharpness %.2f, edge rays %d, antialiasing %d", used.density, used.sharpness, used.edge_rays, used.samples);
+                ImGui::Text("in use: depth %d, size %.2f, density %.2f, sharpness %.2f, edge rays %d, antialiasing %d", used.depth, used.scale, used.density, used.sharpness, used.edge_rays, used.samples);
                 ImGui::SliderInt("Ray depth", &s.depth, 0, 16);
                 ImGui::SliderInt("Antialiasing", &s.samples, 1, 4, "%d per side", ImGuiSliderFlags_AlwaysClamp);
+                ImGui::SliderFloat("Drawn size", &s.scale, .5f, 1.f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
                 ImGui::SliderFloat("Ray density", &s.density, .1f, 1.f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
                 ImGui::SliderFloat("Sharpness", &s.sharpness, 0.f, 1.f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
                 ImGui::SliderInt("Edge rays", &s.edge_rays, 1, 16, "%d", ImGuiSliderFlags_AlwaysClamp);
@@ -263,7 +275,12 @@ int gpu_window(Settings s, int w, int h, float time, bool validate, bool vsync, 
             }
             gpu::end_frame();
         }
-        if (max_frames) std::printf("GPU %.2f ms, quality %.2f, antialiasing reduced by %d\n", total_ms(), gov.quality, gov.cut);
+        if (max_frames) {
+            Settings used = s;
+            gov.apply(used);
+            std::printf("GPU %.2f ms, quality %.2f: depth %d, edge rays %d, density %.2f, size %.2f, antialiasing %d, after %d steps\n", total_ms(), gov.quality,
+                        used.depth, used.edge_rays, used.density, used.scale, used.samples, gov.steps);
+        }
     }
     int rc = gpu::error_count() > 0;
     gpu::shutdown();
