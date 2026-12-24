@@ -216,7 +216,7 @@ int main(int argc, char** argv) {
     if (argc != 2) { std::puts("amiga_forest OUTPUT-FOLDER"); return 2; }
     std::string out = std::string(argv[1]) + "/";
     bake();
-    bool ok = check(160, 100, 1) & check(320, 200, 1) & check(160, 100, 0) & check(256, 160, 0) & check(320, 200, 0);
+    bool ok = check(160, 100, 1) & check(320, 200, 1) & check(160, 100, 0) & check(256, 160, 0) & check(320, 200, 0) & check(640, 400, 0);
     ok &= check(640, 400, 1) & check_ilbm(out + "lo.iff", 160, 100, 1, 0) & check_ilbm(out + "mid.iff", 256, 160, 0, 0) & check_ilbm(out + "hi.iff", 320, 200, 0, 0) & check_ilbm(out + "still.iff", 640, 400, 0, 1);
 #ifdef COUNT_WORK
     tree_px = tests = hits = setups = 0;

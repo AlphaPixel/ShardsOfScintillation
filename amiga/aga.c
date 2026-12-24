@@ -1,8 +1,11 @@
-/* Shows the forest on an AGA Amiga: 256 colours, triple buffered. Run from the shell; needs 68020+ and Kickstart 3.0+.
+/* Shows the forest on an Amiga or a relative. Needs a 68020 or better, or an emulated one, and version 39 of the system.
+   With AGA chips: full screen, 256 colours, triple buffered. Without them (AmigaOS 4, MorphOS, graphics cards): a window on
+   a 15-bit or deeper Workbench, always 640x400, drawn at 160x100, 320x200 or 640x400.
    forest      times 8 fixed views at each size, writes forest.txt (width, frames per second shown, ms to draw, ms to convert), then walks
-   forest 1    walks at once at 160x100; forest 2 at 256x160; forest 3 at 320x200
-   forest 4    picks the largest of these that holds 6 frames a second; forest 4 9 holds 9, and so on
-   Right mouse button: next of the four. Left: quit.
+   forest 1    walks at once at 160x100; forest 2 at 256x160; forest 3 at 320x200. In a window: 160x100, 320x200, 640x400
+   forest 4    picks the largest of these that holds 6 frames a second (in a window 25); forest 4 9 holds 9, and so on
+   forest w    uses the window even with AGA chips; forest w3 and so on also work
+   Right mouse button: next of the four. Left quits; in a window, the close gadget or Esc does.
    P saves the picture as forest-001.iff, forest-002.iff and so on. Shift+P draws it again first, at 640x400 with every tree pixel traced */
 #include "forest.h"
 
@@ -12,7 +15,7 @@ typedef volatile u16 REG;
 #define CIA(a) (*(volatile u8 *)(a))
 
 /* The few system calls needed, without an SDK */
-static void *exec, *dos, *gfx;
+static void *exec, *dos, *gfx, *intuition, *cgx, *p96;
 static void *open_library(const char *n) { register const char *a asm("a1") = n; register long v asm("d0") = 39; register void *b asm("a6") = exec;
     asm volatile("jsr -552(%%a6)" : "+r"(v), "+r"(a) : "r"(b) : "d1", "a0", "cc", "memory"); return (void *)v; }
 static void close_library(void *l) { register void *a asm("a1") = l; register void *b asm("a6") = exec;
@@ -24,6 +27,21 @@ static void free_mem(u8 *p, long n) { register u8 *a asm("a1") = p; register lon
 static void load_view(void *view) { register void *a asm("a1") = view; register void *b asm("a6") = gfx;
     asm volatile("jsr -222(%%a6)" : "+r"(a) : "r"(b) : "d0", "d1", "a0", "cc", "memory"); }
 static void wait_tof(void) { register void *b asm("a6") = gfx; asm volatile("jsr -270(%%a6)" : : "r"(b) : "d0", "d1", "a0", "a1", "cc", "memory"); }
+static void *exec_call(long offset, const void *a0_, const void *a1_) {
+    register long r asm("d0"), o asm("d1") = offset; register const void *a asm("a0") = a0_, *c asm("a1") = a1_; register void *b asm("a6") = exec;
+    asm volatile("jsr (%%a6,%%d1.l)" : "=r"(r), "+r"(o), "+r"(a), "+r"(c) : "r"(b) : "cc", "memory"); return (void *)r; }
+#define find_resident(name) exec_call(-96, 0, name)
+#define forbid() exec_call(-132, 0, 0)
+#define this_task() ((u8 *)exec_call(-294, 0, 0))
+#define get_msg(port) ((u8 *)exec_call(-372, port, 0))
+#define reply_msg(msg) exec_call(-378, 0, msg)
+#define wait_port(port) exec_call(-384, port, 0)
+static u8 *open_window(const u32 *tags) { register long v asm("d0"); register const void *a asm("a0") = 0, *c asm("a1") = tags; register void *b asm("a6") = intuition;
+    asm volatile("jsr -606(%%a6)" : "=r"(v), "+r"(a), "+r"(c) : "r"(b) : "d1", "cc", "memory"); return (u8 *)v; }
+static void close_window(u8 *w) { register void *a asm("a0") = w; register void *b asm("a6") = intuition;
+    asm volatile("jsr -72(%%a6)" : "+r"(a) : "r"(b) : "d0", "d1", "a1", "cc", "memory"); }
+static long bitmap_depth(void *map) { register long v asm("d0"), k asm("d1") = 4; register void *a asm("a0") = map, *b asm("a6") = gfx;
+    asm volatile("jsr -960(%%a6)" : "=r"(v), "+r"(k), "+r"(a) : "r"(b) : "a1", "cc", "memory"); return v; }
 static long dos_call(long offset, long d1_, long d2_, long d3_) {
     register long r asm("d0"), a asm("d1") = d1_, b asm("d2") = d2_, c asm("d3") = d3_, o asm("a0") = offset; register void *l asm("a6") = dos;
     asm volatile("jsr (%%a6,%%a0.l)" : "=r"(r), "+r"(a), "+r"(b), "+r"(c), "+a"(o) : "r"(l) : "a1", "cc", "memory"); return r; }
@@ -50,8 +68,9 @@ static u32 now(void) { u32 v[2]; register u32 *p asm("a0") = v; register long f 
     asm volatile("jsr -60(%%a6)" : "=r"(f), "+r"(p) : "r"(b) : "d1", "a1", "cc", "memory"); per_second = f; return v[1]; }
 
 #define BLOCKS(m) ((m)->w == 160 ? 10 * (m)->h : (m)->w / 32 * (m)->h) /* of 32 screen pixels */
+enum { WIDE = 640, HIGH = 400 }; /* the window's picture */
 enum { PIXELS = 320 * 200, PLANE = PIXELS / 8, LIST = 7168, LISTS = 9, TOP = 0x48 };
-static u8 chunky[PIXELS] __attribute__((aligned(4))), solid[3][PIXELS / 32];
+static u8 *chunky, solid[3][PIXELS / 32];
 static void forget(void) { int i; for (i = 0; i < PIXELS / 32; i++) solid[0][i] = solid[1][i] = solid[2][i] = 255; }
 
 /* planes.s */
@@ -59,7 +78,7 @@ void planes320(const u8 *from, u32 *out, u8 *solid, int blocks);
 void planes160(const u8 *from, u32 *out, u8 *solid, int blocks); /* each pixel twice; the copper repeats the lines */
 
 struct Mode { s16 w, h; };
-static const struct Mode modes[3] = {{160, 100}, {256, 160}, {320, 200}};
+static const struct Mode modes[2][3] = {{{160, 100}, {256, 160}, {320, 200}}, {{160, 100}, {320, 200}, {640, 400}}}; /* AGA, window */
 
 /* Everything the display needs each frame, palette included, as a copper list */
 static void copper(u16 *c, const u8 *planes, const u8 *pal, const u8 *sky, const struct Mode *m) {
@@ -91,6 +110,53 @@ static void copper(u16 *c, const u8 *planes, const u8 *pal, const u8 *sky, const
         }
     }
     *c++ = 0xffff; *c++ = 0xfffe;
+}
+
+/* The same picture as true colour, enlarged to fill the window. The sky gets its shade line by line, as the Copper does */
+static void expand(u32 *to, const u8 *from, int w, const u8 *pal, const u8 *sky) {
+    static u32 colour[256];
+    int shift = w == 160 ? 2 : w == 320, x, y;
+#define RGB(p) (0xff000000u | (u32)(p)[0] << 16 | (p)[1] << 8 | (p)[2])
+    for (x = 0; x < 256; x++) colour[x] = RGB(pal + 3 * x);
+    for (y = 0; y < HIGH; y++) {
+        const u8 *p = from + (y >> shift) * w;
+        if (y < HIGH / 2) colour[SKY0] = RGB(sky + 3 * (y >> 1));
+        for (x = w; x; x--) {
+            u32 c = colour[*p++];
+            *to++ = c;
+            if (shift) { *to++ = c; if (shift == 2) { *to++ = c; *to++ = c; } }
+        }
+    }
+}
+
+/* Copies it to the window, through whichever graphics card library there is */
+static void blit(const u32 *from, u8 *window) {
+    void *rast = *(void **)(window + 50);
+    long left = (s8)window[54], top = (s8)window[55];
+    if (cgx) {
+        register const void *a asm("a0") = from; register void *c asm("a1") = rast;
+        register long sx asm("d0") = 0, sy asm("d1") = 0, row asm("d2") = 4 * WIDE, x asm("d3") = left, y asm("d4") = top, w asm("d5") = WIDE, h asm("d6") = HIGH, argb asm("d7") = 2;
+        register void *b asm("a6") = cgx;
+        asm volatile("jsr -126(%%a6)" : "+r"(sx), "+r"(sy), "+r"(a), "+r"(c) : "r"(row), "r"(x), "r"(y), "r"(w), "r"(h), "r"(argb), "r"(b) : "cc", "memory");
+    } else {
+        struct { const void *pixels; s16 row, pad; long argb; } info;
+        register const void *a asm("a0") = &info; register void *c asm("a1") = rast;
+        register long sx asm("d0") = 0, sy asm("d1") = 0, x asm("d2") = left, y asm("d3") = top, w asm("d4") = WIDE, h asm("d5") = HIGH;
+        register void *b asm("a6") = p96;
+        info.pixels = from; info.row = 4 * WIDE; info.pad = 0; info.argb = 6;
+        asm volatile("jsr -102(%%a6)" : "+r"(sx), "+r"(sy), "+r"(a), "+r"(c) : "r"(x), "r"(y), "r"(w), "r"(h), "r"(b) : "cc", "memory");
+    }
+}
+
+/* AmigaOS 4 and MorphOS have no custom chips to look at, so ask the system first. AROS has a high version too, but on a 68k it has chips */
+static int has_aga(void) {
+    void *aros;
+    if (find_resident("MorphOS")) return 0;
+    if (*(u16 *)((u8 *)exec + 20) >= 50) {
+        if (!(aros = open_library("aros.library"))) return 0;
+        close_library(aros);
+    }
+    return (CUSTOM[0x07c / 2] & 0xff) == 0xf8;
 }
 
 static char *number(char *s, u32 tenths) { /* 123 -> 12.3 */
@@ -143,52 +209,82 @@ static char *picture(char *t, const struct Tables *tables, const struct View *v,
     return t;
 }
 
-int demo(const char *arg) { /* not main: gcc would place that ahead of _start */
+enum { QUIT = 1, NEXT = 2 };
+
+static int demo(const char *arg) {
     const struct Tables *tables = (const struct Tables *)baked;
     const struct View *walk = (const struct View *)(baked + sizeof *tables);
     const u8 *pal = (const u8 *)(walk + 256), *sky = pal + 768;
     static char text[600];
     char *t = text;
-    u8 *chip, *base;
-    void *old;
-    int mode, shown = 0, i, chosen = arg[0] >= '1' && arg[0] <= '4', automatic = arg[0] == '4', slow = 0, fast = 0;
-    long f, keys;
+    u8 *chip = 0, *base = 0, *window = 0;
+    u32 *colours = 0;
+    void *old = 0;
+    const struct Mode *sizes;
+    int windowed = arg[0] == 'w' || arg[0] == 'W' || !has_aga();
+    int mode, shown = 0, i, chosen, automatic, slow = 0, fast = 0, rc = 20;
+    long f, keys = 0, pixels = windowed ? WIDE * HIGH : PIXELS;
     u32 start, last, flipped, target = 0;
-    exec = *(void *volatile *)4;
-    if (!(gfx = open_library("graphics.library"))) return 20;
-    if (!(dos = open_library("dos.library"))) { close_library(gfx); return 20; }
-    if ((CUSTOM[0x07c / 2] & 0xff) != 0xf8 || !open_timer()) { close_library(dos); close_library(gfx); return 10; } /* needs AGA */
-    chip = alloc(3 * 8 * PLANE + LISTS * LIST + 8, 0x10002); /* chip, cleared */
-    if (!chip) { close_timer(); close_library(dos); close_library(gfx); return 20; }
-    base = (u8 *)(((u32)chip + 7) & ~7);
-    for (i = 0; i < LISTS; i++) copper((u16 *)(base + 24 * PLANE + i * LIST), base + i % 3 * 8 * PLANE, pal, i / 3 == 1 ? sky + 300 : sky, &modes[i / 3]);
+    if (arg[0] == 'w' || arg[0] == 'W') do arg++; while (*arg == ' ');
+    chosen = arg[0] >= '1' && arg[0] <= '4'; automatic = arg[0] == '4';
     if (automatic) for (i = 1; arg[i] == ' ' || (arg[i] >= '0' && arg[i] <= '9'); i++) if (arg[i] != ' ') target = target * 10 + arg[i] - '0';
-    if (!target || target > 50) target = 6;
+    if (!target || target > 50) target = windowed ? 25 : 6;
+    sizes = modes[windowed];
+    if (!open_timer()) return rc;
+    if (!(chunky = alloc(pixels, 0))) goto no_chunky;
 
-    keys = dos_input();
-    if (keys && !dos_is_interactive(keys)) keys = 0;
-    if (keys) dos_set_mode(keys, 1); /* every key at once, not a line at a time */
-    typed(keys); /* at boot this opens the shell's window, which must come before `old` */
-    old = *(void **)((u8 *)gfx + 34); /* the view now showing */
-    load_view(0); wait_tof(); wait_tof();
-    CUSTOM[0x096 / 2] = 0x0020; /* sprites off */
+    if (windowed) {
+        u32 tags[] = {0x80000076, WIDE, 0x80000077, HIGH, 0x8000006a, 0x200208, /* inner size; close gadget, mouse buttons and typed keys */
+                      0x8000006b, 0x1100e, 0x8000006e, (u32)"Shards of Scintillation", 0}; /* drag, depth and close gadgets, active, own right button */
+        rc = 10;
+        if (!(intuition = open_library("intuition.library"))) goto done;
+        cgx = open_library("cybergraphics.library");
+        if (!cgx) p96 = open_library("Picasso96API.library");
+        if (!cgx && !p96) { t = text; goto unsuitable; }
+        if (!(colours = (u32 *)alloc(4 * WIDE * HIGH, 0)) || !(window = open_window(tags))) goto done;
+        if (bitmap_depth(*(void **)(*(u8 **)(window + 50) + 4)) < 15) {
+            const char *why;
+unsuitable: for (why = "Needs AGA chips, or a graphics card with a 15-bit or deeper Workbench\n"; *why; ) *t++ = *why++;
+            goto done;
+        }
+    } else {
+        if (!(chip = alloc(3 * 8 * PLANE + LISTS * LIST + 8, 0x10002))) goto done; /* chip, cleared */
+        base = (u8 *)(((u32)chip + 7) & ~7);
+        for (i = 0; i < LISTS; i++) copper((u16 *)(base + 24 * PLANE + i * LIST), base + i % 3 * 8 * PLANE, pal, i / 3 == 1 ? sky + 300 : sky, &sizes[i / 3]);
+        keys = dos_input();
+        if (keys && !dos_is_interactive(keys)) keys = 0;
+        if (keys) dos_set_mode(keys, 1); /* every key at once, not a line at a time */
+        typed(keys); /* at boot this opens the shell's window, which must come before `old` */
+        old = *(void **)((u8 *)gfx + 34); /* the view now showing */
+        load_view(0); wait_tof(); wait_tof();
+        CUSTOM[0x096 / 2] = 0x0020; /* sprites off */
+    }
+#define CONVERT(m) { if (windowed) expand(colours, chunky, (m)->w, pal, sky); \
+    else ((m)->w == 160 ? planes160 : planes320)(chunky, (u32 *)(base + shown * 8 * PLANE), solid[shown], BLOCKS(m)); }
     /* A new list takes over at the next refresh. The buffer after next is free by then, unless frames come faster than that */
 #define SHOW(mode) { while (now() - flipped < per_second / 45) ; flipped = now(); \
-    *(volatile u32 *)0xdff080 = (u32)(base + 24 * PLANE + ((mode) * 3 + shown) * LIST); shown = (shown + 1) % 3; }
+    if (windowed) blit(colours, window); \
+    else { *(volatile u32 *)0xdff080 = (u32)(base + 24 * PLANE + ((mode) * 3 + shown) * LIST); shown = (shown + 1) % 3; } }
 
     flipped = now();
-    SHOW(0)
-    CUSTOM[0x096 / 2] = 0x8380; /* bitplanes and copper on */
+    if (!windowed) {
+        SHOW(0)
+        CUSTOM[0x096 / 2] = 0x8380; /* bitplanes and copper on */
+    }
 
+    if (windowed && !chosen) for (i = 0; i < 24; i++) { /* let an emulated 68k finish translating the code before timing it */
+        render(tables, &walk[i % 8 * 32], chunky, sizes[i / 8].w, sizes[i / 8].h, 0);
+        CONVERT(&sizes[i / 8])
+    }
     for (mode = 0; mode < 3 && !chosen; mode++) {
-        const struct Mode *m = &modes[mode];
+        const struct Mode *m = &sizes[mode];
         u32 drawing = 0, turning = 0, begun = now();
         forget();
         for (i = 0; i < 8; i++) {
             u32 a = now();
             render(tables, &walk[i * 32], chunky, m->w, m->h, 0);
             drawing += now() - a; a = now();
-            (m->w == 160 ? planes160 : planes320)(chunky, (u32 *)(base + shown * 8 * PLANE), solid[shown], BLOCKS(m));
+            CONVERT(m)
             turning += now() - a;
             SHOW(mode)
         }
@@ -201,16 +297,37 @@ int demo(const char *arg) { /* not main: gcc would place that ahead of _start */
     t = text; /* now for the pictures saved */
 
     forget();
+    if (windowed && !chosen) automatic = 1;
     mode = chosen && !automatic ? arg[0] - '1' : 0;
     start = last = now();
-    while (CIA(0xbfe001) & 0x40) {
-        const struct Mode *m = &modes[mode];
+    for (;;) {
+        const struct Mode *m = &sizes[mode];
         char s[8];
         u32 t0 = now();
         const struct View *v = &walk[((t0 - start) >> 17) & 255]; /* round in 47 s */
-        int key;
+        int key = 0, asked = 0;
+        if (windowed) {
+            u8 *msg;
+            while ((msg = get_msg(*(void **)(window + 86)))) {
+                u32 class = *(u32 *)(msg + 20); u16 code = *(u16 *)(msg + 24);
+                reply_msg(msg);
+                if (class == 0x200 || (class == 0x200000 && code == 27)) asked |= QUIT; /* or Esc. Not the left button: that brings a window to the front */
+                if (class == 8 && code == 0x69) asked |= NEXT;
+                if (class == 0x200000 && (code == 'p' || code == 'P')) key = code;
+            }
+        } else {
+            if (!(CIA(0xbfe001) & 0x40)) asked |= QUIT;
+            if (!(CUSTOM[0x016 / 2] & 0x400)) { asked |= NEXT; while (!(CUSTOM[0x016 / 2] & 0x400)) ; }
+        }
+        if (asked & QUIT) break;
+        if (asked & NEXT) { /* 1, 2, 3, automatic */
+            if (automatic) { automatic = 0; mode = 0; } else if (mode == 2) automatic = 1; else mode++;
+            slow = fast = 0; forget();
+            m = &sizes[mode];
+        }
         render(tables, v, chunky, m->w, m->h, 0);
-        if ((key = typed(keys))) { /* time stands still meanwhile */
+        if (!windowed) key = typed(keys);
+        if (key) { /* time stands still meanwhile */
             u32 from = now();
             if (t > text + sizeof text - 32) t = text;
             t = picture(t, tables, v, pal, sky, m, key == 'P');
@@ -219,27 +336,51 @@ int demo(const char *arg) { /* not main: gcc would place that ahead of _start */
         }
         draw(chunky + 3 * m->w + 3, m->w, s, number(s, per_second * 10 / ((t0 - last) | 1)));
         last = t0;
-        (m->w == 160 ? planes160 : planes320)(chunky, (u32 *)(base + shown * 8 * PLANE), solid[shown], BLOCKS(m));
-        if (automatic) { /* the next size up takes about 1.8 or 1.5 times as long. Four frames must agree before a change */
-            u32 took = (now() - t0) * target, up = mode ? took + took / 2 : took / 5 * 9;
+        CONVERT(m)
+        if (automatic) { /* the next size up takes about 1.8 or 1.5 times as long, or 3 in a window. Four frames must agree before a change */
+            u32 took = (now() - t0) * target, up = windowed ? took * 3 : mode ? took + took / 2 : took / 5 * 9;
             slow = took > per_second && mode ? slow + 1 : 0;
             fast = up < per_second / 10 * 9 && mode < 2 ? fast + 1 : 0;
         }
         SHOW(mode)
         if (slow == 4 || fast == 4) { mode += slow == 4 ? -1 : 1; slow = fast = 0; forget(); }
-        if (!(CUSTOM[0x016 / 2] & 0x400)) { /* 1, 2, 3, automatic */
-            if (automatic) { automatic = 0; mode = 0; } else if (mode == 2) automatic = 1; else mode++;
-            slow = fast = 0; forget();
-            while (!(CUSTOM[0x016 / 2] & 0x400)) ;
-        }
     }
-    CUSTOM[0x096 / 2] = 0x8020;
-    load_view(old); wait_tof(); wait_tof();
-    *(volatile u32 *)0xdff080 = *(u32 *)((u8 *)gfx + 38); /* the system's copper list */
-    typed(keys);
-    if (keys) dos_set_mode(keys, 0);
+    rc = 0;
+    if (!windowed) {
+        CUSTOM[0x096 / 2] = 0x8020;
+        load_view(old); wait_tof(); wait_tof();
+        *(volatile u32 *)0xdff080 = *(u32 *)((u8 *)gfx + 38); /* the system's copper list */
+        typed(keys);
+        if (keys) dos_set_mode(keys, 0);
+    }
+done:
+    if (window) close_window(window);
     if (t > text && (f = dos_output())) dos_write(f, text, t - text);
-    free_mem(chip, 3 * 8 * PLANE + LISTS * LIST + 8);
-    close_timer(); close_library(dos); close_library(gfx);
-    return 0;
+    if (colours) free_mem((u8 *)colours, 4 * WIDE * HIGH);
+    if (chip) free_mem(chip, 3 * 8 * PLANE + LISTS * LIST + 8);
+    if (cgx) close_library(cgx);
+    if (p96) close_library(p96);
+    if (intuition) close_library(intuition);
+    free_mem(chunky, pixels);
+no_chunky:
+    close_timer();
+    return rc;
+}
+
+int start(const char *arg) { /* not main: gcc would place that ahead of _start */
+    u8 *me, *from_workbench = 0;
+    int rc = 20;
+    exec = *(void *volatile *)4;
+    me = this_task();
+    if (!*(void **)(me + 172)) { /* started by an icon: there is a message to answer at the end, and no arguments */
+        wait_port(me + 92);
+        from_workbench = get_msg(me + 92);
+        arg = "";
+    }
+    if ((gfx = open_library("graphics.library"))) {
+        if ((dos = open_library("dos.library"))) { rc = demo(arg); close_library(dos); }
+        close_library(gfx);
+    }
+    if (from_workbench) { forbid(); reply_msg(from_workbench); } /* forbid: or the program could be unloaded while still ending */
+    return rc;
 }

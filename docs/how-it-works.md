@@ -353,6 +353,11 @@ must be converted:
 - **At 160x100** each pixel is doubled during conversion, and the Copper shows each line twice for free.
 - **Three screen buffers** let drawing continue at once, with no wait for the display to refresh.
 
+**Without AGA there is a second display.** It turns palette numbers into 32-bit colours through a 256-entry table,
+repeats pixels to fill a 640x400 window, and gives the sky its own shade on each line, as the Copper would. The graphics
+card's library (`cybergraphics.library`, or else `Picasso96API.library`) copies the result to the window. Everything
+before that step is the same code.
+
 On the emulated 68030, assembly cut conversion from 34 to 13 ms per frame at 160x100, and from 64 to 51 ms at 320x200.
 
 ## What did not work
@@ -397,12 +402,13 @@ code can be compiled for one, but at an estimated half a frame a second at 160x1
 | Kickstart 3.0, 3.1, 3.2 | Yes, tested in WinUAE |
 | AROS for 68k (2022-11-28 ROM) | Yes, tested in WinUAE as an A1200 |
 | AROS for PCs and other processors | No. It cannot run 68k programs directly |
-| AmigaOS 4 and MorphOS | Not on machines without the AGA chips, because the program drives them directly |
-| Amigas with ECS or a graphics card only | No. It needs AGA |
+| MorphOS | Yes, in a window. Tested with 3.22 in QEMU |
+| AmigaOS 4 | It should, in a window, but this is untested |
+| Amigas with a graphics card | Yes, in a window, with Kickstart 3.0 and 15-bit colour or better. Tested with Picasso96 in WinUAE |
+| Amigas with ECS and no graphics card | No. The program says what it needs and exits |
 
 The 68060, 3.0, 3.2 and AROS were tested for running and drawing correctly at 160x100, not for speed.
 
-**PowerPC** support is not planned. PowerPC accelerators for classic Amigas are rare and need their own compiler and
-system software. They would run this much faster, but would need a new port of the inner loops for very few users. A
-PowerPC machine running AmigaOS 4 or MorphOS has a fast FPU and usually no AGA, so a port of the PC version's CPU
-renderer would suit it better than this one.
+**PowerPC** machines run the 68k program: AmigaOS 4 and MorphOS both translate 68k code as it runs. A native build would
+be faster, but needs its own compiler and a C replacement for each assembly routine that has none. PowerPC accelerators
+for classic Amigas are rare, and would need a further port to their own system software.

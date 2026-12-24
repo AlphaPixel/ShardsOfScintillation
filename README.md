@@ -137,9 +137,15 @@ The CPU renderer takes about 0.4 s for a 1280x720 frame with 4 edge rays, on the
 
 ![The 20-tree Amiga forest at 320x200](docs/amiga.png)
 
-`amiga/` holds a 20-tree, integer-only version for the 680x0, with its inner loops in assembly. `forest` is the AGA
-program: 256 colours, triple buffered. One program runs on every 68020 to 68060 with AGA graphics and Kickstart 3.0 or
-later. It has run in WinUAE on Kickstart 3.0, 3.1, 3.2 and AROS for 68k, but not yet on a real Amiga. The guide lists
+`amiga/` holds a 20-tree, integer-only version for the 680x0, with its inner loops in assembly. One program, `forest`,
+has two displays:
+
+- **AGA Amigas**, 68020 to 68060 with Kickstart 3.0 or later: full screen, 256 colours, triple buffered.
+- **MorphOS, AmigaOS 4 and Amigas with a graphics card:** a 640x400 window on a Workbench with 15-bit colour or better.
+  MorphOS and AmigaOS 4 run it through their built-in 68k emulation.
+
+It has run on Kickstart 3.0, 3.1, 3.2 and AROS for 68k in WinUAE, on Picasso96 in WinUAE, and on MorphOS 3.22 in QEMU.
+It has not been tried on AmigaOS 4 or on any real machine yet. The guide lists
 [which systems work](docs/how-it-works.md#which-amigas-can-run-it).
 
 ### Build it
@@ -160,10 +166,16 @@ exact maths at the same time. Then, on Linux or WSL with `python3` and `gcc-m68k
 | `forest 2` | walks at 256x160 |
 | `forest 3` | walks at 320x200 |
 | `forest 4` | picks the largest size that holds 6 frames a second; `forest 4 9` holds 9, and so on |
+| `forest w` | uses the window even on an AGA Amiga; `forest w3` and so on also work |
 
-The right mouse button changes size and the left one quits. P saves the picture in the current folder as
-`forest-001.iff` and so on, a 256-colour IFF ILBM without the frame counter. Shift+P first draws it again at 640x400
-with every tree pixel traced, which takes about 2 seconds on the A4000/68040 and 14 on the A1200.
+In the window, sizes 1 to 3 are 160x100, 320x200 and 640x400, all enlarged to fill it. `forest 4` holds 25 frames a
+second there, and plain `forest` goes on to do the same after its timings. If MorphOS says the file is not executable,
+run `protect forest rwed` first.
+
+The right mouse button changes size. The left one quits; in the window, the close gadget or Esc does. P saves the
+picture in the current folder as `forest-001.iff` and so on, a 256-colour IFF ILBM without the frame counter. Shift+P
+first draws it again at 640x400 with every tree pixel traced, which takes about 2 seconds on the A4000/68040 and 14 on
+the A1200.
 
 On Windows with [Amiga Forever](https://www.amigaforever.com), which supplies WinUAE and the Kickstart ROMs, these
 scripts run the program at 320x200 on an emulated machine. Arguments go to `forest`, as in `a4000-040.cmd "4 9"`.
