@@ -5,9 +5,9 @@
 layout(binding = 4) uniform sampler2D ray_tex;
 layout(location = 0) out vec4 o;
 
-// Fills pixels from the sparse rays that started on the same surface: a blend of the nearest four, or
-// with several edge rays, the pixel's own ray if it has one. Where neighbours disagree a blend would blur an edge, so the
-// pixel is discarded; it then stays open in the depth mask for shade.frag.
+// Fills pixels from the sparse rays that started on the same surface: a blend of the nearest four or, with
+// several edge rays, the pixel's own ray if it has one. Where neighbours disagree a blend would blur an edge,
+// so the pixel is discarded; it then stays open in the depth mask for shade.frag.
 void main() {
     vec3 d = pixel_ray(gl_FragCoord.xy);
     ivec2 px = ivec2(gl_FragCoord.xy);

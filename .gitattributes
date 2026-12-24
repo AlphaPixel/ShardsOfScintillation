@@ -1,0 +1,5 @@
+* text=auto
+# These also run or build under Linux, from a Windows checkout too
+*.sh text eol=lf
+*.s text eol=lf
+*.cmd text eol=crlf

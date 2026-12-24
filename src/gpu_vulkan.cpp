@@ -102,7 +102,7 @@ VkFormat format(Fmt f) {
 
 VkImageAspectFlags aspect(VkFormat f) { return f == VK_FORMAT_D32_SFLOAT ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT; }
 
-// ponytail: full barriers between passes; each pass depends on the one before, so there is little to overlap
+// Simple on purpose: full barriers between passes; each pass depends on the one before, so there is little to overlap
 void to_layout(VkCommandBuffer c, Image& i, VkImageLayout l, bool discard = false) {
     VkImageMemoryBarrier2 b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
     b.srcStageMask = b.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;

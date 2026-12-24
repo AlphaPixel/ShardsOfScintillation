@@ -15,13 +15,13 @@ const float HALF_WORLD = 40.f; // GRID*CELL/2
 const int CELL_CAP = 4;        // objects per cell (one RGBA16UI texel)
 
 // Shapes. a = centre (trees and groups: foot) and horizontal radius; p, q, s depend on the shape:
-const int SPHERE = 0; //
+const int SPHERE = 0; // none
 const int TREE = 1;   // canopy slope, total height, trunk height
 const int BOX = 2;    // half height, then cos and sin of the turn divided by the half width
 const int OCTA = 3;   // half height
-const int GROUP = 4;  // height, 1 if the last part is an octahedron, then the parts' spacing in height or 0. An invisible cylinder around `count` parts
-                      // from `first`; the other parts are spheres
-const int BOUND = 5;  // a sphere of negative radius in a group's list: rays that miss it skip the next `count` parts
+const int GROUP = 4;  // height, 1 if the last part is an octahedron, then the parts' spacing in height or 0.
+                      // An invisible cylinder around `count` parts from `first`; the other parts are spheres
+const int BOUND = 5;  // none. A sphere of negative radius in a group's list: rays that miss it skip the next `count` parts
 
 // Materials
 const int DIFFUSE = 0, CHROME = 1, GLASS = 2;
@@ -393,7 +393,7 @@ FN vec3 far_view(vec3 d) {
 // Everything along the ray (o,d) that needs more rays, given its first hit h: the final colour, except that a plain
 // diffuse first hit gives its sunlight (in .x) for `finish` to colour. sp = growth of the ray's footprint per metre.
 // Shadow rays are steps of the same loop, so the shader holds a single copy of `closest`. Two copies run far slower.
-// ponytail: one saved reflection branch, taken at the first glass hit; later glass reflects only the average view.
+// Known limit: one saved reflection branch, taken at the first glass hit; later glass reflects only the average view.
 FN vec3 traced(Hit h, vec3 o, vec3 d, float sp) {
     vec3 col = vec3(0.f), tr = vec3(1.f);
     if (h.id == SKY) return col;

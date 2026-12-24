@@ -202,7 +202,7 @@ static Settings best(Settings s, int w, int h) {
     s.edge_rays = glm::max(s.edge_rays, 4);
     s.sharpness = s.scale = s.density = 1;
     s.show_traced = false;
-    // ponytail: 75 million samples take about 1.7 GB, and 4 per side stop fitting above 2.1K. Draw it in tiles to go further
+    // Known limit: 75 million samples take about 1.7 GB, and 4 per side stop fitting above 2.1K. Draw it in tiles to go further
     for (s.samples = 4; s.samples > 1 && double(w) * h * s.samples * s.samples > 75e6;) s.samples--;
     return s;
 }

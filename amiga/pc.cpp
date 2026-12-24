@@ -96,7 +96,7 @@ static void bake() {
             T.floor[z * 256 + x] = u8(FLOOR0 + (x >> 3 & 1) + (z >> 3 & 1) + (shaded(wx, wz) ? 3 : 0));
         }
     float base[32][3] = {};
-    for (int i = 0; i < 16; i++) { float k = std::pow((i + .5f) / 16, 1.f); for (int c = 0; c < 3; c++) { const float lo[] = {.78f, .87f, 1.f}, hi[] = {.08f, .22f, .68f}; base[i][c] = lo[c] + (hi[c] - lo[c]) * k; } }
+    for (int i = 0; i < 16; i++) { float k = (i + .5f) / 16; for (int c = 0; c < 3; c++) { const float lo[] = {.78f, .87f, 1.f}, hi[] = {.08f, .22f, .68f}; base[i][c] = lo[c] + (hi[c] - lo[c]) * k; } }
     const float fl[3][3] = {{.93f, .92f, .88f}, {.825f, .475f, .46f}, {.72f, .03f, .04f}}, sun[3] = {1.01f, .98f, .98f}, dim[3] = {.30f, .34f, .42f};
     for (int i = 0; i < 3; i++) for (int c = 0; c < 3; c++) { base[FLOOR0 + i][c] = fl[i][c] * sun[c]; base[FLOOR0 + 3 + i][c] = fl[i][c] * dim[c]; base[HAZE][c] = .8f * fl[1][c] * sun[c]; }
     const float bark[3] = {.30f, .18f, .09f};
@@ -212,8 +212,8 @@ static_assert(offsetof(Tables, sector) == 480 && offsetof(Tables, rsq) == 8672 &
               offsetof(Tables, bulge) == 18658, "forest.s holds these offsets");
 static_assert(offsetof(Column, dd) == 4 && sizeof(Bin) == 16 && offsetof(Bin, kb) == 8);
 
-int main(int argc, char** argv) { // forest OUTDIR
-    if (argc != 2) { std::puts("forest OUTPUT-FOLDER"); return 2; }
+int main(int argc, char** argv) {
+    if (argc != 2) { std::puts("amiga_forest OUTPUT-FOLDER"); return 2; }
     std::string out = std::string(argv[1]) + "/";
     bake();
     bool ok = check(160, 100, 1) & check(320, 200, 1) & check(160, 100, 0) & check(256, 160, 0) & check(320, 200, 0);

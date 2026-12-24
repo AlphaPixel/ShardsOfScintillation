@@ -1,6 +1,9 @@
 {
   "name": "shards-of-scintillation",
   "version": "0.1.0",
+  "description": "Real-time raytracing retro demo: chrome, glass and mirrored Christmas trees",
+  "homepage": "https://github.com/AlphaPixel/ShardsOfScintillation",
+  "license": "MIT",
   "dependencies": [
     "glm",
     {

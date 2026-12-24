@@ -109,7 +109,7 @@ static int selftest() {
     return fails ? 1 : 0;
 }
 
-static int usage() {
+static int usage(int code = 2) {
     std::puts("shards [options]           walk through the scene in a window\n"
               "  --shot FILE              render one image (.png or .webp)\n"
               "  --video FILE.webp        render an animation: --seconds S --fps N\n"
@@ -120,8 +120,9 @@ static int usage() {
               "  --brute                  CPU renderer without the grid, for checking it\n"
               "  --size WxH --time SECONDS --depth N --aa N --scale F --density F --sharpness F --edge-rays N --fov DEGREES\n"
               "  --quality 0-100 (webp) --checker --no-shadows --show-traced\n"
-              "  --validate --no-vsync --frames N (exit after N)");
-    return 2;
+              "  --validate --no-vsync --frames N (exit after N)\n"
+              "README.md explains the settings.");
+    return code;
 }
 
 int main(int argc, char** argv) {
@@ -133,6 +134,7 @@ int main(int argc, char** argv) {
     for (int i = 1; i < argc; i++) {
         std::string a = argv[i];
         auto val = [&]() -> const char* { if (i + 1 >= argc) std::exit(usage()); return argv[++i]; };
+        if (a == "--help" || a == "-h") return usage(0);
         if (a == "--shot") shot = val();
         else if (a == "--video") video = val();
         else if (a == "--cpu") cpu = true;

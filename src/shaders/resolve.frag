@@ -23,8 +23,8 @@ void upscale() {
         c += v * wx[x] * wy[y];
         if (x % 3 != 0 && y % 3 != 0) { lo = min(lo, v); hi = max(hi, v); }
     }
-    c = clamp(c, lo, hi);
-    o = vec4(display(c * c), 1); // stay between the nearest four, so that edges get no halos
+    c = clamp(c, lo, hi); // stay between the nearest four, so that edges get no halos
+    o = vec4(display(c * c), 1);
 }
 
 void main() { // box filter, clamping first so bright highlights keep smooth edges

@@ -8,13 +8,25 @@ enum {
     TREES = 20, SECTORS = 64, NEAR = 7, /* most candidates per sector */
     M = 2048,          /* one metre. The world wraps every 32 m, which is 16 bits */
     ONE = 16384,       /* 1.0 in directions (2.14) */
-    ANG = 1024, MAX_W = 640, MAX_H = 400 /* stills; the display goes up to 320x200 */, BINS = 512,
-    ORNAMENTS = 6, /* per tree */ RSQ = 2304, REC = 1024, SKY_STEPS = 256
+    ANG = 1024,        /* a full turn */
+    MAX_W = 640, MAX_H = 400, /* stills; the display goes up to 320x200 */
+    BINS = 512,        /* most lines down a cone */
+    ORNAMENTS = 6,     /* per tree */
+    RSQ = 2304, REC = 1024, SKY_STEPS = 256
 };
 /* Colour = tint * 32 + base. 8 tints of 32 base colours make the 256-colour palette. */
-enum { SKY0 = 0 /* untinted: all of the sky seen directly. The display changes this colour on every line */, SKY_N = 16, FLOOR0 = 16 /* white, pink, red, then the same in shadow */, HAZE = 22, TRUNK = 23, TRUNK_DARK = 24, UNSET = SKY0 /* so the sky needs no filling */ };
-enum { T_PLAIN = 0, T_TREE = 1 /* 2 greens */, T_TREE2 = 5 /* a tree seen in a tree, 2 greens: 4 more, so two bits tell trees apart */,
-       T_GOLD = 3, T_BLUE = 4, T_RED = 7 /* ornaments */ };
+enum {
+    SKY0 = 0,          /* untinted: all of the sky seen directly. The display changes this colour on every line */
+    SKY_N = 16,
+    FLOOR0 = 16,       /* white, pink, red, then the same in shadow */
+    HAZE = 22, TRUNK = 23, TRUNK_DARK = 24,
+    UNSET = SKY0       /* so the sky needs no filling */
+};
+enum {
+    T_PLAIN = 0, T_TREE = 1, /* 2 greens */
+    T_TREE2 = 5,       /* a tree seen in a tree, 2 greens: 4 more, so two bits tell trees apart */
+    T_GOLD = 3, T_BLUE = 4, T_RED = 7 /* ornaments */
+};
 
 /* forest.s knows these layouts: change both together */
 struct Tree { s16 x, z; s32 r14; s16 top, low, k, s, c, trunk, r, tint; }; /* k: slope; c, s: normal's level and upward parts; r14 = r << 14 */

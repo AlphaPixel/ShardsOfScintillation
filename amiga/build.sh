@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds the AGA program `forest` in the current folder. usage: build.sh TABLES.BIN
+# Builds the AGA program `forest` in the current folder, so run it from build/amiga. usage: build.sh TABLES.BIN
 # Needs python3 and a GNU m68k toolchain (Ubuntu: gcc-m68k-linux-gnu). The amiga_forest PC program writes tables.bin.
 set -e
 src=$(cd "$(dirname "$0")" && pwd)
