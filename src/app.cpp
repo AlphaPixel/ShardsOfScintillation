@@ -8,7 +8,9 @@
 #include <SDL3/SDL_main.h>
 #include <imgui.h>
 
+#include <chrono>
 #include <cstdio>
+#include <future>
 #include <memory>
 
 #include "blend.frag.h"
@@ -43,7 +45,7 @@ struct Renderer {
     }
 
     // Expects F's camera to be set. Call between begin_frame and end_frame.
-    void draw(const Settings& s, int out_w, int out_h) {
+    void draw(const Settings& s, int out_w, int out_h, gpu::Tex to = gpu::SCREEN) {
         const float scale = s.samples > 1 ? 1.f : s.scale;
         int nw = scale < 1 ? int(std::ceil(float(out_w) * scale)) : out_w * s.samples, nh = scale < 1 ? int(std::ceil(float(out_h) * scale)) : out_h * s.samples;
         if (nw != w || nh != h) {
@@ -65,7 +67,7 @@ struct Renderer {
             gpu::pass({img, depth, w, h, blend, {u0, u1}, {gpu::NO_TEX, id, ray}});
         }
         gpu::pass({img, depth, w, h, shade, {u0, u1}, {grid, id}, 3, 1, sparse});
-        gpu::pass({gpu::SCREEN, 0, out_w, out_h, resolve, {u0, u1}, {img}});
+        gpu::pass({to, 0, out_w, out_h, resolve, {u0, u1}, {img}});
     }
 };
 
@@ -128,8 +130,7 @@ static Image render_still(Renderer& r, const Settings& s, float t, int frames, s
             ms->push_back(v[v.size() / 2]);
         }
     }
-    out.rgba = gpu::read_screen();
-    for (size_t i = 3; i < out.rgba.size(); i += 4) out.rgba[i] = 255;
+    out.rgba = gpu::read(gpu::SCREEN);
     return out;
 }
 
@@ -195,6 +196,42 @@ void gpu_bench(Settings s, int w, int h, float time) {
     c = s; c.density = 1; c.shadows = false; run("no shadows", c, false);
 }
 
+// The settings for a still that nobody waits a sixtieth of a second for.
+static Settings best(Settings s, int w, int h) {
+    s.depth = glm::max(s.depth, 8);
+    s.edge_rays = glm::max(s.edge_rays, 4);
+    s.sharpness = s.scale = s.density = 1;
+    s.show_traced = false;
+    // ponytail: 75 million samples take about 1.7 GB, and 4 per side stop fitting above 2.1K. Draw it in tiles to go further
+    for (s.samples = 4; s.samples > 1 && double(w) * h * s.samples * s.samples > 75e6;) s.samples--;
+    return s;
+}
+
+// Writes PNGs to the Pictures folder, compressing them in the background.
+struct Screenshots {
+    std::future<bool> job;
+    std::string path, note; // UTF-8
+    void save(Image im) {
+        if (job.valid()) job.wait();
+        const char* dir = SDL_GetUserFolder(SDL_FOLDER_PICTURES); // ends in a separator
+        int n = 1;
+        do path = (dir ? dir : "") + ("shards-" + std::to_string(n++) + ".png"); while (SDL_GetPathInfo(path.c_str(), nullptr));
+        note = "Saving " + path;
+        job = std::async(std::launch::async, [im = std::move(im), to = path]() mutable {
+            SDL_Surface* s = SDL_CreateSurfaceFrom(im.w, im.h, SDL_PIXELFORMAT_RGBA32, im.rgba.data(), im.w * 4);
+            bool ok = s && SDL_SavePNG(s, to.c_str());
+            SDL_DestroySurface(s);
+            return ok;
+        });
+    }
+    void update(bool wait = false) {
+        if (!job.valid() || (!wait && job.wait_for(std::chrono::seconds(0)) != std::future_status::ready)) return;
+        note = (job.get() ? "Saved " : "Could not save ") + path;
+        std::puts(note.c_str());
+        std::fflush(stdout);
+    }
+};
+
 int gpu_window(Settings s, int w, int h, float time, bool validate, bool vsync, int max_frames) {
     SDL_SetMainReady();
     if (!SDL_Init(SDL_INIT_VIDEO)) { std::fprintf(stderr, "SDL: %s\n", SDL_GetError()); return 1; }
@@ -206,6 +243,7 @@ int gpu_window(Settings s, int w, int h, float time, bool validate, bool vsync, 
     {
         Renderer r;
         Governor gov;
+        Screenshots shots;
         bool run = true, walking = true, ui = true, hold_fps = true;
         float fps = 60, yaw = 0, pitch = 0, look_yaw = 0;
         vec3 eye = scene::path(time);
@@ -213,6 +251,7 @@ int gpu_window(Settings s, int w, int h, float time, bool validate, bool vsync, 
         uint64_t last = SDL_GetTicksNS();
         for (int frame = 0; run && (!max_frames || frame < max_frames); frame++) {
             float mx = 0, my = 0;
+            bool shoot = false, finest = false;
             SDL_Event e;
             while (SDL_PollEvent(&e)) {
                 gpu::ui_event(e);
@@ -220,6 +259,7 @@ int gpu_window(Settings s, int w, int h, float time, bool validate, bool vsync, 
                 if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) {
                     if (e.key.key == SDLK_ESCAPE) run = false;
                     if (e.key.key == SDLK_TAB) ui = !ui;
+                    if (e.key.key == SDLK_P) { shoot = true; finest = e.key.mod & SDL_KMOD_SHIFT; }
                     if (e.key.key == SDLK_SPACE) { walking = !walking; yaw += look_yaw; look_yaw = 0; }
                     if (e.key.key == SDLK_F11) SDL_SetWindowFullscreen(win, !(SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN));
                 }
@@ -249,7 +289,13 @@ int gpu_window(Settings s, int w, int h, float time, bool validate, bool vsync, 
             if (hold_fps) { gov.update(total_ms(), .9f * 1000.f / fps, s.samples); gov.apply(used); }
             scene::aim(eye, yaw + look_yaw, pitch, glm::radians(s.fov), float(fw), float(fh));
             scene::animate(clock);
+            gpu::Tex shot = 0;
+            if (shoot) { // the picture alone, without the panel
+                shot = gpu::texture(fw, fh, gpu::Fmt::Screen);
+                r.draw(finest ? best(s, fw, fh) : used, fw, fh, shot);
+            }
             r.draw(used, fw, fh);
+            shots.update();
             gpu::ui_new_frame();
             if (ui) {
                 ImGui::Begin("Shards", nullptr, ImGuiWindowFlags_AlwaysAutoResize);
@@ -270,11 +316,14 @@ int gpu_window(Settings s, int w, int h, float time, bool validate, bool vsync, 
                 ImGui::Checkbox("Shadows", &s.shadows); ImGui::SameLine();
                 ImGui::Checkbox("Show traced pixels", &s.show_traced);
                 ImGui::SliderFloat("Field of view", &s.fov, 20, 120, "%.0f", ImGuiSliderFlags_AlwaysClamp);
-                ImGui::TextUnformatted("Drag: look   Space: walk/free   WASD QE: move\nTab: panel   F11: full screen   Esc: quit");
+                ImGui::TextUnformatted("Drag: look   Space: walk/free   WASD QE: move\nTab: panel   F11: full screen   Esc: quit\nP: save a picture   Shift+P: save it in full quality");
+                if (!shots.note.empty()) ImGui::TextUnformatted(shots.note.c_str());
                 ImGui::End();
             }
             gpu::end_frame();
+            if (shot) { shots.save({fw, fh, gpu::read(shot)}); gpu::release(shot); }
         }
+        shots.update(true);
         if (max_frames) {
             Settings used = s;
             gov.apply(used);

@@ -8,7 +8,7 @@ enum {
     TREES = 20, SECTORS = 64, NEAR = 7, /* most candidates per sector */
     M = 2048,          /* one metre. The world wraps every 32 m, which is 16 bits */
     ONE = 16384,       /* 1.0 in directions (2.14) */
-    ANG = 1024, MAX_W = 320, MAX_H = 200, BINS = 128,
+    ANG = 1024, MAX_W = 640, MAX_H = 400 /* stills; the display goes up to 320x200 */, BINS = 512,
     ORNAMENTS = 6, /* per tree */ RSQ = 2304, REC = 1024, SKY_STEPS = 256
 };
 /* Colour = tint * 32 + base. 8 tints of 32 base colours make the 256-colour palette. */
@@ -58,6 +58,11 @@ void fill_between(u8 *p, u8 *end, int sw, int tint); /* also in forest.s */
 void fill_floor(u8 *p, int n, u32 a, u32 b, u32 da, u32 db, const u8 *floor); /* 4n pixels where UNSET; also in forest.s */
 
 void render(const struct Tables *t, const struct View *v, u8 *out, int w, int h, int all /* trace an exact ray at every tree pixel, for reference */);
+/* ilbm.c. Free palette entries: untinted colour 0 stands for all sky seen directly, so 1 to 15 go unused, and every tint leaves 25 to 31 */
+#define IS_SPARE(c) (((c) & 31) > TRUNK_DARK || ((c) > SKY0 && (c) < SKY_N))
+enum { SPARE = 15 + 8 * 7 };
+#define ILBM_SIZE(w, h) (836 + (w) * (h))
+u32 ilbm(u8 *out, const u8 *pixels, int w, int h, int shift, const u8 *pal, const u8 *sky, int lines);
 #ifdef COUNT_WORK
 extern long tree_px, tests, hits, setups;
 #endif

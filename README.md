@@ -67,6 +67,8 @@ Point the loader at it first: set `VK_ADD_LAYER_PATH` to the full path of `build
 | Edge rays | `--edge-rays` | rays averaged in each retraced pixel |
 
 Drag to look, Space to leave the path (then WASD, Q and E), Tab hides the panel, F11 is full screen.
+P saves the picture, without the panel, as a PNG in your Pictures folder. Shift+P first draws that view again in full
+quality: 16 samples per pixel (9 or fewer above about 4.7 megapixels), 4 or more edge rays and depth 8 or more.
 "Show traced pixels" paints blended pixels blue and exactly traced ones red.
 
 ## Speed
@@ -107,6 +109,10 @@ Kickstart 3.0 or later. On Linux, with python3 and `gcc-m68k-linux-gnu`, after r
 Run `forest` from the Amiga shell to time all three sizes, write `forest.txt` and then walk. `forest 1` (160x100),
 `forest 2` (256x160) and `forest 3` (320x200) walk at once. `forest 4` picks the largest size that holds 6 frames a
 second, and `forest 4 9` the largest that holds 9. Right mouse button changes size, left quits.
+
+P saves the picture in the current folder as `forest-001.iff` and so on, a 256-colour IFF ILBM without the frame counter.
+Shift+P first draws it again at 640x400 with every tree pixel traced, which takes about 2 seconds on the A4000/68040 and
+14 on the A1200. The files put the Copper's sky into palette entries the forest leaves free, within 1/255 of the screen.
 
 On Windows with Amiga Forever, `amiga\winuae\a1200.cmd`, `a4000-030.cmd` and `a4000-040.cmd` run the built
 `build\amiga\forest` at 320x200 on those emulated machines. Arguments go to `forest`: `a1200.cmd 1`, `a4000-040.cmd "4 9"`.

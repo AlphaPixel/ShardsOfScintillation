@@ -400,6 +400,7 @@ Tex texture(int w, int h, Fmt fmt, const void* pixels) {
     VkImageUsageFlags u = VK_IMAGE_USAGE_SAMPLED_BIT;
     u |= pixels ? VK_IMAGE_USAGE_TRANSFER_DST_BIT
                 : fmt == Fmt::D32 ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+    if (fmt == Fmt::Screen) u |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT; // for read()
     Image i = make_image(w, h, f, u);
     if (pixels) {
         VkDeviceSize n = VkDeviceSize(w) * h * (fmt == Fmt::R16UI ? 2 : fmt == Fmt::Screen ? 4 : 8);
@@ -632,10 +633,10 @@ void end_frame() {
 
 const std::vector<float>& pass_ms() { return times; }
 
-std::vector<uint8_t> read_screen() {
-    Image& s = images[SCREEN];
+std::vector<uint8_t> read(Tex t) {
+    Image& s = images[t];
     std::vector<uint8_t> out(size_t(s.w) * s.h * 4);
-    if (win) return {};
+    if (win && t == SCREEN) return {}; // already handed over for display
     VK(vkDeviceWaitIdle(dev));
     VmaAllocation mem;
     void* ptr;
@@ -656,6 +657,10 @@ std::vector<uint8_t> read_screen() {
     vmaInvalidateAllocation(vma, mem, 0, out.size());
     std::memcpy(out.data(), ptr, out.size());
     vmaDestroyBuffer(vma, b, mem);
+    for (size_t i = 0; i < out.size(); i += 4) {
+        if (s.fmt == VK_FORMAT_B8G8R8A8_UNORM) std::swap(out[i], out[i + 2]);
+        out[i + 3] = 255;
+    }
     return out;
 }
 

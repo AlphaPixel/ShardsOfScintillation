@@ -9,9 +9,10 @@ CC=${CC:-m68k-linux-gnu-gcc}
 flags="-m68020 -O2 -Wall -Wno-array-bounds -fwrapv -fomit-frame-pointer -ffreestanding -fno-pic -fno-tree-loop-distribute-patterns"
 $CC $flags -DTRACE_ASM -c "$src/forest.c" -o forest.o
 $CC $flags $EXTRA -c "$src/aga.c" -o aga.o
+$CC $flags -c "$src/ilbm.c" -o ilbm.o
 for f in trace start planes; do
     [ $f = trace ] && s=forest || s=$f
     m68k-linux-gnu-as -m68020 --register-prefix-optional "$src/$s.s" -o $f.o
 done
-m68k-linux-gnu-ld -q -N -Ttext=0 --no-warn-rwx-segments -o forest.elf start.o aga.o forest.o trace.o planes.o
+m68k-linux-gnu-ld -q -N -Ttext=0 --no-warn-rwx-segments -o forest.elf start.o aga.o forest.o trace.o planes.o ilbm.o
 python3 "$src/hunk.py" m68k-linux-gnu-readelf m68k-linux-gnu-objcopy forest.elf forest

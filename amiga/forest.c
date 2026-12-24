@@ -117,7 +117,7 @@ static u32 slope(u32 a, u32 b, int shift) { /* per pixel, for a pair */
 #define FLIP 0x80008000u /* makes signed halves sort as unsigned ones */
 
 /* Rays wait here, so that many are traced per call. All leave from one tree, and from rows that do not depend on each other */
-enum { QUEUE = 512 };
+enum { QUEUE = 1024 }; /* more than MAX_W */
 static struct Ray rays[QUEUE], *queued = rays;
 
 /* Traces the queue, then the pixels between two of its rays that came out different */
@@ -248,7 +248,7 @@ static void tree(const struct Tables *t, const struct View *v, int n, s16 za, s1
     y0 = (row0 + 255) >> 8; if (y0 < 0) y0 = 0;
     y1 = h / 2 + (s32)(v->y - o->low) * focal / (za > o->r + M / 4 ? za - o->r : M / 4); if (y1 >= h) y1 = h - 1;
     width = span * (((y1 << 8) - row0) >> 8) >> 12;
-    bins = width > 90 ? 128 : width > 40 ? 64 : 32;
+    bins = all && width > 180 ? 512 : width > 90 ? 128 : width > 40 ? 64 : 32;
     for (b = 0, j = 0; b < bins; b++) {
         s16 at = line[0] + (span * (2 * b + 1)) / (2 * bins), a, sn, cs, ux, uz;
         s32 far_;

@@ -2,7 +2,8 @@
    forest      times 8 fixed views at each size, writes forest.txt (width, frames per second shown, ms to draw, ms to convert), then walks
    forest 1    walks at once at 160x100; forest 2 at 256x160; forest 3 at 320x200
    forest 4    picks the largest of these that holds 6 frames a second; forest 4 9 holds 9, and so on
-   Right mouse button: next of the four. Left: quit. */
+   Right mouse button: next of the four. Left: quit.
+   P saves the picture as forest-001.iff, forest-002.iff and so on. Shift+P draws it again first, at 640x400 with every tree pixel traced */
 #include "forest.h"
 
 extern const u8 baked[]; /* tables.bin: struct Tables, 256 views round the walk, the palette, the sky's colour on each line */
@@ -16,19 +17,27 @@ static void *open_library(const char *n) { register const char *a asm("a1") = n;
     asm volatile("jsr -552(%%a6)" : "+r"(v), "+r"(a) : "r"(b) : "d1", "a0", "cc", "memory"); return (void *)v; }
 static void close_library(void *l) { register void *a asm("a1") = l; register void *b asm("a6") = exec;
     asm volatile("jsr -414(%%a6)" : "+r"(a) : "r"(b) : "d0", "d1", "a0", "cc", "memory"); }
-static u8 *alloc_chip(long n) { register long v asm("d0") = n, f asm("d1") = 0x10002; register void *b asm("a6") = exec; /* chip, cleared */
+static u8 *alloc(long n, long flags) { register long v asm("d0") = n, f asm("d1") = flags; register void *b asm("a6") = exec;
     asm volatile("jsr -198(%%a6)" : "+r"(v), "+r"(f) : "r"(b) : "a0", "a1", "cc", "memory"); return (u8 *)v; }
 static void free_mem(u8 *p, long n) { register u8 *a asm("a1") = p; register long v asm("d0") = n; register void *b asm("a6") = exec;
     asm volatile("jsr -210(%%a6)" : "+r"(v), "+r"(a) : "r"(b) : "d1", "a0", "cc", "memory"); }
 static void load_view(void *view) { register void *a asm("a1") = view; register void *b asm("a6") = gfx;
     asm volatile("jsr -222(%%a6)" : "+r"(a) : "r"(b) : "d0", "d1", "a0", "cc", "memory"); }
 static void wait_tof(void) { register void *b asm("a6") = gfx; asm volatile("jsr -270(%%a6)" : : "r"(b) : "d0", "d1", "a0", "a1", "cc", "memory"); }
-static long dos_open(const char *n) { register const char *x asm("d1") = n; register long m asm("d2") = 1006; register void *b asm("a6") = dos; register long r asm("d0");
-    asm volatile("jsr -30(%%a6)" : "=r"(r), "+r"(x), "+r"(m) : "r"(b) : "a0", "a1", "cc", "memory"); return r; }
-static void dos_write(long f, const void *p, long n) { register long h asm("d1") = f; register const void *x asm("d2") = p; register long l asm("d3") = n; register void *b asm("a6") = dos;
-    asm volatile("jsr -48(%%a6)" : "+r"(h), "+r"(x), "+r"(l) : "r"(b) : "d0", "a0", "a1", "cc", "memory"); }
-static void dos_close(long f) { register long h asm("d1") = f; register void *b asm("a6") = dos;
-    asm volatile("jsr -36(%%a6)" : "+r"(h) : "r"(b) : "d0", "a0", "a1", "cc", "memory"); }
+static long dos_call(long offset, long d1_, long d2_, long d3_) {
+    register long r asm("d0"), a asm("d1") = d1_, b asm("d2") = d2_, c asm("d3") = d3_, o asm("a0") = offset; register void *l asm("a6") = dos;
+    asm volatile("jsr (%%a6,%%a0.l)" : "=r"(r), "+r"(a), "+r"(b), "+r"(c), "+a"(o) : "r"(l) : "a1", "cc", "memory"); return r; }
+enum { OLD_FILE = 1005, NEW_FILE };
+#define dos_open(name, mode) dos_call(-30, (long)(name), mode, 0)
+#define dos_close(f) dos_call(-36, f, 0, 0)
+#define dos_read(f, p, n) dos_call(-42, f, (long)(p), n)
+#define dos_write(f, p, n) dos_call(-48, f, (long)(p), n)
+#define dos_input() dos_call(-54, 0, 0, 0)
+#define dos_output() dos_call(-60, 0, 0, 0)
+#define dos_delete(name) dos_call(-72, (long)(name), 0, 0)
+#define dos_wait_for_char(f, us) dos_call(-204, f, us, 0)
+#define dos_is_interactive(f) dos_call(-216, f, 0, 0)
+#define dos_set_mode(f, raw) dos_call(-426, f, raw, 0)
 
 /* The system's clock: about 709379 ticks a second on PAL */
 static u8 request[64] __attribute__((aligned(4)));
@@ -41,9 +50,9 @@ static u32 now(void) { u32 v[2]; register u32 *p asm("a0") = v; register long f 
     asm volatile("jsr -60(%%a6)" : "=r"(f), "+r"(p) : "r"(b) : "d1", "a1", "cc", "memory"); per_second = f; return v[1]; }
 
 #define BLOCKS(m) ((m)->w == 160 ? 10 * (m)->h : (m)->w / 32 * (m)->h) /* of 32 screen pixels */
-enum { PLANE = 40 * MAX_H, LIST = 7168, LISTS = 9, TOP = 0x48 };
-static u8 chunky[MAX_W * MAX_H] __attribute__((aligned(4))), solid[3][MAX_W * MAX_H / 32];
-static void forget(void) { int i; for (i = 0; i < MAX_W * MAX_H / 32; i++) solid[0][i] = solid[1][i] = solid[2][i] = 255; }
+enum { PIXELS = 320 * 200, PLANE = PIXELS / 8, LIST = 7168, LISTS = 9, TOP = 0x48 };
+static u8 chunky[PIXELS] __attribute__((aligned(4))), solid[3][PIXELS / 32];
+static void forget(void) { int i; for (i = 0; i < PIXELS / 32; i++) solid[0][i] = solid[1][i] = solid[2][i] = 255; }
 
 /* planes.s */
 void planes320(const u8 *from, u32 *out, u8 *solid, int blocks);
@@ -99,6 +108,41 @@ static void draw(u8 *p, int w, const char *s, const char *end) { /* 3x5 digits, 
     }
 }
 
+/* The shell's window still gets what is typed, in either case. Returns 'p' or 'P' if that was typed since last time */
+static int typed(long keys) {
+    char c, p = 0;
+    while (keys && dos_wait_for_char(keys, 1) && dos_read(keys, &c, 1) == 1) if (c == 'p' || c == 'P') p = c;
+    return p;
+}
+
+/* Saves what is in chunky or, if finest, a still drawn for the purpose. Adds a line to the report */
+static char *picture(char *t, const struct Tables *tables, const struct View *v, const u8 *pal, const u8 *sky, const struct Mode *m, int finest) {
+    int w = finest ? MAX_W : m->w, h = finest ? MAX_H : m->h, shift = w == 160, n, ok = 0;
+    long size = ILBM_SIZE(w << shift, h << shift), all = size + (finest ? w * h : 0), f;
+    char name[] = "forest-000.iff";
+    const char *s;
+    u8 *file = alloc(all, 0), *pixels = finest ? file + size : chunky;
+    if (file) {
+        if (finest) render(tables, v, pixels, w, h, 1);
+        ilbm(file, pixels, w, h, shift, pal, h == 160 ? sky + 300 : sky, h == 160 ? 80 : 100);
+        for (n = 1; n < 1000; n++) { /* the first free name */
+            name[7] = '0' + n / 100; name[8] = '0' + n / 10 % 10; name[9] = '0' + n % 10;
+            if (!(f = dos_open(name, OLD_FILE))) break;
+            dos_close(f);
+        }
+        if (n < 1000 && (f = dos_open(name, NEW_FILE))) {
+            ok = dos_write(f, file, size) == size;
+            dos_close(f);
+            if (!ok) dos_delete(name);
+        }
+        free_mem(file, all);
+    }
+    for (s = ok ? "Saved " : "Could not save a picture"; *s; ) *t++ = *s++;
+    if (ok) for (s = name; *s; ) *t++ = *s++;
+    *t++ = '\n';
+    return t;
+}
+
 int demo(const char *arg) { /* not main: gcc would place that ahead of _start */
     const struct Tables *tables = (const struct Tables *)baked;
     const struct View *walk = (const struct View *)(baked + sizeof *tables);
@@ -108,19 +152,23 @@ int demo(const char *arg) { /* not main: gcc would place that ahead of _start */
     u8 *chip, *base;
     void *old;
     int mode, shown = 0, i, chosen = arg[0] >= '1' && arg[0] <= '4', automatic = arg[0] == '4', slow = 0, fast = 0;
-    long f;
+    long f, keys;
     u32 start, last, flipped, target = 0;
     exec = *(void *volatile *)4;
     if (!(gfx = open_library("graphics.library"))) return 20;
     if (!(dos = open_library("dos.library"))) { close_library(gfx); return 20; }
     if ((CUSTOM[0x07c / 2] & 0xff) != 0xf8 || !open_timer()) { close_library(dos); close_library(gfx); return 10; } /* needs AGA */
-    chip = alloc_chip(3 * 8 * PLANE + LISTS * LIST + 8);
+    chip = alloc(3 * 8 * PLANE + LISTS * LIST + 8, 0x10002); /* chip, cleared */
     if (!chip) { close_timer(); close_library(dos); close_library(gfx); return 20; }
     base = (u8 *)(((u32)chip + 7) & ~7);
     for (i = 0; i < LISTS; i++) copper((u16 *)(base + 24 * PLANE + i * LIST), base + i % 3 * 8 * PLANE, pal, i / 3 == 1 ? sky + 300 : sky, &modes[i / 3]);
     if (automatic) for (i = 1; arg[i] == ' ' || (arg[i] >= '0' && arg[i] <= '9'); i++) if (arg[i] != ' ') target = target * 10 + arg[i] - '0';
     if (!target || target > 50) target = 6;
 
+    keys = dos_input();
+    if (keys && !dos_is_interactive(keys)) keys = 0;
+    if (keys) dos_set_mode(keys, 1); /* every key at once, not a line at a time */
+    typed(keys); /* at boot this opens the shell's window, which must come before `old` */
     old = *(void **)((u8 *)gfx + 34); /* the view now showing */
     load_view(0); wait_tof(); wait_tof();
     CUSTOM[0x096 / 2] = 0x0020; /* sprites off */
@@ -148,8 +196,9 @@ int demo(const char *arg) { /* not main: gcc would place that ahead of _start */
         t = number(t, per_second * 80 / (now() - begun)); *t++ = ' ';
         t = number(t, drawing / 8 * 10 / (per_second / 1000)); *t++ = ' '; t = number(t, turning / 8 * 10 / (per_second / 1000)); *t++ = '\n'; /* ms per frame */
     }
-    f = chosen ? 0 : dos_open("forest.txt");
+    f = chosen ? 0 : dos_open("forest.txt", NEW_FILE);
     if (f) { dos_write(f, text, t - text); dos_close(f); }
+    t = text; /* now for the pictures saved */
 
     forget();
     mode = chosen && !automatic ? arg[0] - '1' : 0;
@@ -158,7 +207,16 @@ int demo(const char *arg) { /* not main: gcc would place that ahead of _start */
         const struct Mode *m = &modes[mode];
         char s[8];
         u32 t0 = now();
-        render(tables, &walk[((t0 - start) >> 17) & 255], chunky, m->w, m->h, 0); /* round in 47 s */
+        const struct View *v = &walk[((t0 - start) >> 17) & 255]; /* round in 47 s */
+        int key;
+        render(tables, v, chunky, m->w, m->h, 0);
+        if ((key = typed(keys))) { /* time stands still meanwhile */
+            u32 from = now();
+            if (t > text + sizeof text - 32) t = text;
+            t = picture(t, tables, v, pal, sky, m, key == 'P');
+            from = now() - from;
+            t0 += from; last += from; start += from;
+        }
         draw(chunky + 3 * m->w + 3, m->w, s, number(s, per_second * 10 / ((t0 - last) | 1)));
         last = t0;
         (m->w == 160 ? planes160 : planes320)(chunky, (u32 *)(base + shown * 8 * PLANE), solid[shown], BLOCKS(m));
@@ -178,6 +236,9 @@ int demo(const char *arg) { /* not main: gcc would place that ahead of _start */
     CUSTOM[0x096 / 2] = 0x8020;
     load_view(old); wait_tof(); wait_tof();
     *(volatile u32 *)0xdff080 = *(u32 *)((u8 *)gfx + 38); /* the system's copper list */
+    typed(keys);
+    if (keys) dos_set_mode(keys, 0);
+    if (t > text && (f = dos_output())) dos_write(f, text, t - text);
     free_mem(chip, 3 * 8 * PLANE + LISTS * LIST + 8);
     close_timer(); close_library(dos); close_library(gfx);
     return 0;

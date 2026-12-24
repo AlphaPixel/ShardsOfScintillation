@@ -47,7 +47,7 @@ void ui_new_frame();
 void ui_event(const SDL_Event&);
 
 const std::vector<float>& pass_ms(); // GPU time of each pass in the most recently finished frame
-std::vector<uint8_t> read_screen();  // headless only, RGBA8
+std::vector<uint8_t> read(Tex);      // RGBA8, opaque. Between frames, from a texture of Fmt::Screen or, if headless, SCREEN
 int error_count();                   // validation errors so far
 const char* device_name();
 

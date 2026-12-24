@@ -160,12 +160,38 @@ static bool check(int w, int h, int all) {
             float a = (x + .5f - w / 2) / f, b = (h / 2 - y - .5f) / f;
             int c = exact({v.x / FM, v.y / FM, v.z / FM}, {fx - a * fz, b, fz + a * fx}, -1, 0), g = buf[y * w + x], worst = 0, tint = g >> 5;
             if (tint == T_GOLD || tint == T_BLUE || tint == T_RED) continue; // ornaments are left out of the exact picture
+            if (IS_SPARE(g)) { std::printf("colour %d is meant to be free\n", g); return false; }
             for (int q = 0; q < 3; q++) worst = std::max(worst, std::abs(pal[c][q] - pal[g][q]));
             off += worst > 24; total++;
         }
     }
     std::printf("%dx%d, %s: %.1f%% of pixels visibly differ from floating-point brute force\n", w, h, all ? "tracing every tree pixel" : "tracing where neighbours differ", 100. * off / total);
     return 100. * off / total < 5;
+}
+
+// Reads an IFF picture back and compares it with what the screen shows. The sky's shades may be a little off.
+static bool check_ilbm(const std::string& path, int w, int h, int shift, int all) {
+    static u8 buf[MAX_W * MAX_H];
+    View v = view(.06f);
+    render(&T, &v, buf, w, h, all);
+    const int W = w << shift, H = h << shift, lines = h == 160 ? 80 : 100;
+    const uint8_t* sky = sky_lines[h == 160 ? 100 : 0];
+    std::vector<u8> file(ILBM_SIZE(W, H));
+    bool ok = ilbm(file.data(), buf, w, h, shift, pal[0], sky, lines) == file.size() && !std::memcmp(&file[828], "BODY", 4);
+    int sky_off = 0, off = 0;
+    for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
+        int c = 0, was = buf[(y >> shift) * w + (x >> shift)];
+        for (int k = 0; k < 8; k++) c |= (file[size_t(836 + (y * 8 + k) * (W / 8) + x / 8)] >> (7 - x % 8) & 1) << k;
+        for (int q = 0; q < 3; q++) {
+            int got = file[size_t(60 + 3 * c + q)];
+            if (was == SKY0) sky_off = std::max(sky_off, std::abs(got - sky[3 * (y * lines / (H / 2)) + q]));
+            else off += got != pal[was][q];
+        }
+    }
+    std::printf("IFF %dx%d: sky within %d of 255, %d other differences\n", W, H, sky_off, off);
+    FILE* f = std::fopen(path.c_str(), "wb");
+    ok &= f && std::fwrite(file.data(), 1, file.size(), f) == file.size() && std::fclose(f) == 0;
+    return ok && sky_off <= 4 && !off;
 }
 
 static Image frame(float turn, int w, int h, int zoom, int all) {
@@ -191,6 +217,7 @@ int main(int argc, char** argv) { // forest OUTDIR
     std::string out = std::string(argv[1]) + "/";
     bake();
     bool ok = check(160, 100, 1) & check(320, 200, 1) & check(160, 100, 0) & check(256, 160, 0) & check(320, 200, 0);
+    ok &= check(640, 400, 1) & check_ilbm(out + "lo.iff", 160, 100, 1, 0) & check_ilbm(out + "mid.iff", 256, 160, 0, 0) & check_ilbm(out + "hi.iff", 320, 200, 0, 0) & check_ilbm(out + "still.iff", 640, 400, 0, 1);
 #ifdef COUNT_WORK
     tree_px = tests = hits = setups = 0;
 #endif
