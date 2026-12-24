@@ -80,6 +80,8 @@ paints blended pixels blue and exactly traced ones red.
 
 ## How it works
 
+This is the short version. [The full guide](docs/how-it-works.md) explains every optimization, on the PC and the Amiga.
+
 1. **First hit: polygons.** Each object is drawn as a coarse hull. The pixel shader intersects the exact sphere,
    cone, cylinder, box or octahedron inside it, so outlines are never faceted.
 2. **Secondary rays: exact, through a floor grid.** Reflection, refraction and shadow rays step through a 40x40 grid
@@ -136,8 +138,9 @@ The CPU renderer takes about 0.4 s for a 1280x720 frame with 4 edge rays, on the
 ![The 20-tree Amiga forest at 320x200](docs/amiga.png)
 
 `amiga/` holds a 20-tree, integer-only version for the 680x0, with its inner loops in assembly. `forest` is the AGA
-program: 256 colours, triple buffered. It needs a 68020 or better and Kickstart 3.0 or later. It has run in WinUAE, but
-not yet on a real Amiga.
+program: 256 colours, triple buffered. One program runs on every 68020 to 68060 with AGA graphics and Kickstart 3.0 or
+later. It has run in WinUAE on Kickstart 3.0, 3.1, 3.2 and AROS for 68k, but not yet on a real Amiga. The guide lists
+[which systems work](docs/how-it-works.md#which-amigas-can-run-it).
 
 ### Build it
 

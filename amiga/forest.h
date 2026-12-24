@@ -1,4 +1,4 @@
-/* A 20-tree version of the forest for 680x0: integers only, 16-bit multiplies, no divides per pixel.
+/* A 20-tree version of the forest for 680x0: integers only, 16-bit multiplies, and at most one divide per ray.
    pc.cpp bakes `struct Tables` once, in floating point. forest.c draws frames from it. */
 #ifndef FOREST_H
 #define FOREST_H
