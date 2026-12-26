@@ -38,6 +38,7 @@ WebpVideo::WebpVideo(int w, int h, float quality) : s(new State) {
     s->w = w; s->h = h;
     WebPAnimEncoderOptions o;
     if (!WebPAnimEncoderOptionsInit(&o) || !WebPConfigPreset(&s->config, WEBP_PRESET_PICTURE, quality)) return;
+    o.kmin = 0; o.kmax = 1; // whole frames: otherwise blocks that barely change go stale and show as patches
     s->config.method = 2; // fast: every pixel changes each frame, so harder searching gains little
     s->config.thread_level = 1;
     s->enc = WebPAnimEncoderNew(w, h, &o);
