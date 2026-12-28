@@ -7,6 +7,7 @@ version runs on a 680x0 Amiga.
 
 ![Mirrored cone trees with chrome ornaments, presents and the Amiga Juggler on a gingham floor](docs/forest.png)
 
+- [Download](#download)
 - [Build](#build)
 - [Run](#run)
 - [How it works](#how-it-works)
@@ -14,6 +15,11 @@ version runs on a 680x0 Amiga.
 - [Amiga](#amiga)
 - [Known limits](#known-limits)
 - [Credits](#credits) and [licence](#licence)
+
+## Download
+
+The [latest release](https://github.com/AlphaPixel/ShardsOfScintillation/releases/latest) has ready-to-run programs for
+64-bit Windows and the Amiga. On Linux, build it from source.
 
 ## Build
 
