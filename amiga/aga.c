@@ -211,6 +211,8 @@ static char *picture(char *t, const struct Tables *tables, const struct View *v,
 
 enum { QUIT = 1, NEXT = 2 };
 
+static const char *skip(const char *a) { while (*a == ' ' || *a == '\t' || *a == '"' || *a == '-') a++; return a; }
+
 static int demo(const char *arg) {
     const struct Tables *tables = (const struct Tables *)baked;
     const struct View *walk = (const struct View *)(baked + sizeof *tables);
@@ -221,13 +223,21 @@ static int demo(const char *arg) {
     u32 *colours = 0;
     void *old = 0;
     const struct Mode *sizes;
-    int windowed = arg[0] == 'w' || arg[0] == 'W' || !has_aga();
+    int w = *(arg = skip(arg)) == 'w' || *arg == 'W', windowed = w || !has_aga();
     int mode, shown = 0, i, chosen, automatic, slow = 0, fast = 0, rc = 20;
     long f, keys = 0, pixels = windowed ? WIDE * HIGH : PIXELS;
     u32 start, last, flipped, target = 0;
-    if (arg[0] == 'w' || arg[0] == 'W') do arg++; while (*arg == ' ');
+    const char *rest;
+    if (w) arg = skip(arg + 1);
     chosen = arg[0] >= '1' && arg[0] <= '4'; automatic = arg[0] == '4';
-    if (automatic) for (i = 1; arg[i] == ' ' || (arg[i] >= '0' && arg[i] <= '9'); i++) if (arg[i] != ' ') target = target * 10 + arg[i] - '0';
+    rest = skip(arg + chosen);
+    if (automatic) while (*rest >= '0' && *rest <= '9') target = target * 10 + *rest++ - '0';
+    if ((u8)*skip(rest) > ' ') { /* the shell ends the line with a line feed */
+        static const char usage[] = "Usage: forest [w] [1 | 2 | 3 | 4 [frames a second]]\n"
+            "1 to 3: small to large picture. 4: the largest that keeps up. w: in a window. Nothing: time each size, then walk\n";
+        if ((f = dos_output())) dos_write(f, usage, sizeof usage - 1);
+        return 10;
+    }
     if (!target || target > 50) target = windowed ? 25 : 6;
     sizes = modes[windowed];
     if (!open_timer()) return rc;
