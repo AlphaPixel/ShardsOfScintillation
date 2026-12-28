@@ -162,11 +162,11 @@ exact maths at the same time. Then, on Linux or WSL with `python3` and `gcc-m68k
 | Command | Does |
 |---|---|
 | `forest` | times all three sizes, writes `forest.txt`, then walks |
-| `forest 1` | walks at 160x100 |
-| `forest 2` | walks at 256x160 |
+| `forest 1` | walks at 160x100, with each pixel doubled to cover 320x200 |
+| `forest 2` | walks at 256x160, not enlarged, so it looks smaller than `forest 1` and has a border |
 | `forest 3` | walks at 320x200 |
-| `forest 4` | picks the largest size that holds 6 frames a second; `forest 4 9` holds 9, and so on |
-| `forest w` | uses the window even on an AGA Amiga; `forest w3` and so on also work |
+| `forest 4` | picks the largest size that holds 6 frames a second, so a fast machine ends up at 320x200; `forest 4 9` holds 9, and so on |
+| `forest w` | uses the window even on an AGA Amiga, which needs a 15-bit or deeper Workbench; `forest w3` and so on also work |
 
 In the window, sizes 1 to 3 are 160x100, 320x200 and 640x400, all enlarged to fill it. `forest 4` holds 25 frames a
 second there, and plain `forest` goes on to do the same after its timings. If MorphOS says the file is not executable,

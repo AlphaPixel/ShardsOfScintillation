@@ -234,7 +234,8 @@ static int demo(const char *arg) {
     if (automatic) while (*rest >= '0' && *rest <= '9') target = target * 10 + *rest++ - '0';
     if ((u8)*skip(rest) > ' ') { /* the shell ends the line with a line feed */
         static const char usage[] = "Usage: forest [w] [1 | 2 | 3 | 4 [frames a second]]\n"
-            "1 to 3: small to large picture. 4: the largest that keeps up. w: in a window. Nothing: time each size, then walk\n";
+            "1: 160x100, pixels doubled. 2: 256x160, with a border. 3: 320x200. 4: the largest that holds 6 frames a second, or as many as you say\n"
+            "w: in a window, at 160x100, 320x200 or 640x400; needs a 15-bit Workbench. Nothing: time each size, then walk\n";
         if ((f = dos_output())) dos_write(f, usage, sizeof usage - 1);
         return 10;
     }
@@ -254,7 +255,9 @@ static int demo(const char *arg) {
         if (!(colours = (u32 *)alloc(4 * WIDE * HIGH, 0)) || !(window = open_window(tags))) goto done;
         if (bitmap_depth(*(void **)(*(u8 **)(window + 50) + 4)) < 15) {
             const char *why;
-unsuitable: for (why = "Needs AGA chips, or a graphics card with a 15-bit or deeper Workbench\n"; *why; ) *t++ = *why++;
+unsuitable: why = has_aga() ? "The window needs a Workbench with 15-bit colour or more. Without w, forest uses the AGA chips and any Workbench will do\n"
+                              : "Needs AGA chips, or a graphics card with a 15-bit or deeper Workbench\n";
+            while (*why) *t++ = *why++;
             goto done;
         }
     } else {
